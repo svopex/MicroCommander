@@ -411,15 +411,16 @@ final class NetworkWindowController: NSWindowController, NSTableViewDataSource, 
     private let nameField = NSTextField()
     private let hostField = NSTextField()
     private let shareField = NSTextField()
-    private let authPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    // Popup, checkbox a tlačítka jsou KeyLoop*/DialogButton – dosažitelné Tabem.
+    private let authPopup = KeyLoopPopUpButton(frame: .zero, pullsDown: false)
     private let domainField = NSTextField()
     private let userField = NSTextField()
     private let passField = NSSecureTextField()
-    private let saveSecretCheckbox = NSButton(checkboxWithTitle: tr("Uložit heslo do Klíčenky"), target: nil, action: nil)
+    private let saveSecretCheckbox = KeyLoopButton(checkboxWithTitle: tr("Uložit heslo do Klíčenky"), target: nil, action: nil)
     private let noteLabel = NSTextField(wrappingLabelWithString: "")
-    private let connectButton = NSButton(title: tr("Připojit"), target: nil, action: nil)
-    private let removeButton = NSButton()
-    private let duplicateButton = NSButton()
+    private let connectButton = DialogButton(title: tr("Připojit"), target: nil, action: nil)
+    private let removeButton = DialogButton()
+    private let duplicateButton = DialogButton()
     private let tableView = NSTableView()
     /// Řádky mřížky, které u přihlášení hosta nemají smysl.
     private var passwordOnlyRows: [NSGridRow] = []
@@ -447,10 +448,12 @@ final class NetworkWindowController: NSWindowController, NSTableViewDataSource, 
     init(owner: MainWindowController, panel: PanelController? = nil, selecting: UUID? = nil) {
         self.mainController = owner
         self.targetPanel = panel
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 380),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        // DialogWindow: Enter stiskne tlačítko s fokusem, Escape dialog zavře.
+        let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 380),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
         window.title = tr("Síť – sdílené složky Windows")
         super.init(window: window)
+        window.onCancel = { [weak self] in self?.closeClicked(nil) }
         buildLayout()
         shares = NetworkStore.load()
         tableView.reloadData()
@@ -529,13 +532,12 @@ final class NetworkWindowController: NSWindowController, NSTableViewDataSource, 
             toolTips: (tr("Přidat sdílenou složku"), tr("Odebrat vybranou sdílenou složku"),
                        tr("Duplikovat vybranou sdílenou složku (kopie se všemi nastaveními)")))
 
-        let closeButton = NSButton(title: tr("Zavřít"), target: self, action: #selector(closeClicked(_:)))
-        closeButton.keyEquivalent = "\u{1b}"
-        connectButton.target = self
-        connectButton.action = #selector(connectClicked(_:))
-        connectButton.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [closeButton, connectButton])
-        buttons.spacing = 10
+        let buttons = ConnectWindowController.dialogButtons(target: self, close: #selector(closeClicked(_:)),
+                                                           connect: connectButton, connectAction: #selector(connectClicked(_:)))
+        // Tab: seznam, tlačítka pod ním, pole formuláře shora dolů, Zavřít, Připojit.
+        window?.setKeyViewLoop([tableView] + listButtons.arrangedSubviews + [
+            nameField, hostField, shareField, authPopup, domainField, userField, passField, saveSecretCheckbox,
+        ] + buttons.arrangedSubviews)
 
         let content = NSView()
         for view in [scroll, listButtons, grid, noteLabel, buttons] as [NSView] {

@@ -855,6 +855,7 @@ final class UIKeyCheck {
             self.checkDriveChooser()
             self.checkServerProfiles()
             self.checkNetworkShares()
+            self.checkDialogTabOrder()
             self.probeMenuPeriod(dir: dir)
             self.checkKeyBindings()
             self.checkSettingsFile()
@@ -1494,6 +1495,42 @@ final class UIKeyCheck {
         let list = [ftp, sftp]
         let decoded = (try? JSONEncoder().encode(list)).flatMap { try? JSONDecoder().decode([ServerProfile].self, from: $0) }
         self.check(decoded == list, "server: seznam se uloží a načte beze změny (JSON)")
+    }
+
+    /// Dialogy FTP/SFTP serverů a Síť: Tab projde v kruhu všechny ovladatelné
+    /// prvky dialogu (i tlačítka, přepínače a popup), Shift+Tab stejnou cestou obráceně.
+    private func checkDialogTabOrder() {
+        // Kruh prvků od prvního respondéru dané směrem (max. 40 kroků).
+        func loop(_ start: NSView, forward: Bool) -> [NSView] {
+            var result = [start]
+            var view = forward ? start.nextValidKeyView : start.previousValidKeyView
+            while let current = view, current !== start, result.count < 40 {
+                result.append(current)
+                view = forward ? current.nextValidKeyView : current.previousValidKeyView
+            }
+            return result
+        }
+        let dialogs: [(String, NSWindowController)] = [("FTP/SFTP", ConnectWindowController(owner: self.controller)),
+                                                       ("Síť", NetworkWindowController(owner: self.controller))]
+        for (name, dialog) in dialogs {
+            guard let start = dialog.window?.initialFirstResponder else {
+                self.check(false, "\(name): dialog má počáteční fokus")
+                continue
+            }
+            let forward = loop(start, forward: true)
+            let backward = loop(start, forward: false)
+            // Každý viditelný ovladatelný prvek dialogu musí být v kruhu Tabu
+            // (nově přidané pole by jinak z Tabu tiše vypadlo).
+            let reachable = Set(forward.map(ObjectIdentifier.init))
+            func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+            let missing = descendants(dialog.window!.contentView!).filter {
+                $0.canBecomeKeyView && !reachable.contains(ObjectIdentifier($0))
+            }
+            self.check(missing.isEmpty && forward.contains { ($0 as? NSButton)?.title == tr("Připojit") },
+                       "\(name): Tab vede na všechny prvky (\(forward.count), chybí: \(missing.map { type(of: $0) }))")
+            self.check(Array(backward.dropFirst().reversed()) == Array(forward.dropFirst()),
+                       "\(name): Shift+Tab projde stejné prvky obráceně")
+        }
     }
 
     /// Sdílené složky sítě Windows: rozbor adresy, URL pro NetFS (e-mail jako

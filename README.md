@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.1.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.2.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 

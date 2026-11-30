@@ -143,21 +143,22 @@ final class ProgressDialog: NSWindowController {
 /// ukládají jen na přání, a to do Klíčenky.
 final class ConnectWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private let nameField = NSTextField()
-    private let kindFtp = NSButton(radioButtonWithTitle: "FTP", target: nil, action: nil)
-    private let kindSftp = NSButton(radioButtonWithTitle: "SFTP", target: nil, action: nil)
+    // Tlačítka, popup a checkboxy jsou KeyLoop*/DialogButton – dosažitelné Tabem.
+    private let kindFtp = KeyLoopButton(radioButtonWithTitle: "FTP", target: nil, action: nil)
+    private let kindSftp = KeyLoopButton(radioButtonWithTitle: "SFTP", target: nil, action: nil)
     private let hostField = NSTextField()
     private let portField = NSTextField()
     private let userField = NSTextField()
-    private let authPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let authPopup = KeyLoopPopUpButton(frame: .zero, pullsDown: false)
     private let passField = NSSecureTextField()
     private let keyField = NSTextField()
-    private let keyButton = NSButton(title: tr("Vybrat…"), target: nil, action: nil)
+    private let keyButton = DialogButton(title: tr("Vybrat…"), target: nil, action: nil)
     private let passphraseField = NSSecureTextField()
-    private let saveSecretCheckbox = NSButton(checkboxWithTitle: tr("Uložit heslo do Klíčenky"), target: nil, action: nil)
+    private let saveSecretCheckbox = KeyLoopButton(checkboxWithTitle: tr("Uložit heslo do Klíčenky"), target: nil, action: nil)
     private let noteLabel = NSTextField(wrappingLabelWithString: "")
-    private let connectButton = NSButton(title: tr("Připojit"), target: nil, action: nil)
-    private let removeButton = NSButton()
-    private let duplicateButton = NSButton()
+    private let connectButton = DialogButton(title: tr("Připojit"), target: nil, action: nil)
+    private let removeButton = DialogButton()
+    private let duplicateButton = DialogButton()
     private let tableView = NSTableView()
     private var grid: NSGridView!
     /// Řádky mřížky skrývané podle protokolu a ověření.
@@ -192,10 +193,12 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
     init(owner: MainWindowController, panel: PanelController? = nil, selecting: UUID? = nil) {
         self.mainController = owner
         self.targetPanel = panel
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 380),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        // DialogWindow: Enter stiskne tlačítko s fokusem, Escape dialog zavře.
+        let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 380),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
         window.title = tr("FTP/SFTP servery")
         super.init(window: window)
+        window.onCancel = { [weak self] in self?.closeClicked(nil) }
         buildLayout()
         servers = ServerStore.load()
         tableView.reloadData()
@@ -298,13 +301,13 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
             toolTips: (tr("Přidat server"), tr("Odebrat vybraný server"),
                        tr("Duplikovat vybraný server (kopie se všemi nastaveními)")))
 
-        let closeButton = NSButton(title: tr("Zavřít"), target: self, action: #selector(closeClicked(_:)))
-        closeButton.keyEquivalent = "\u{1b}"
-        connectButton.target = self
-        connectButton.action = #selector(connectClicked(_:))
-        connectButton.keyEquivalent = "\r"
-        let buttons = NSStackView(views: [closeButton, connectButton])
-        buttons.spacing = 10
+        let buttons = ConnectWindowController.dialogButtons(target: self, close: #selector(closeClicked(_:)),
+                                                           connect: connectButton, connectAction: #selector(connectClicked(_:)))
+        // Tab: seznam, tlačítka pod ním, pole formuláře shora dolů, Zavřít, Připojit.
+        window?.setKeyViewLoop([tableView] + listButtons.arrangedSubviews + [
+            nameField, kindFtp, kindSftp, hostField, portField, userField, authPopup, passField,
+            keyField, keyButton, passphraseField, saveSecretCheckbox,
+        ] + buttons.arrangedSubviews)
 
         let content = NSView()
         for view in [scroll, listButtons, grid!, noteLabel, buttons] as [NSView] {
@@ -385,6 +388,24 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         return cell
     }
 
+    /// Tlačítka Zavřít a Připojit vpravo dole v dialozích uložených připojení
+    /// (sdílí i dialog Síť). Escape obsluhuje okno (DialogWindow.onCancel),
+    /// Enter mimo tlačítko s fokusem stiskne Připojit.
+    /// - Parameters:
+    ///   - target: cíl akcí tlačítek
+    ///   - close: akce tlačítka Zavřít (tlačítko se vytvoří)
+    ///   - connect: tlačítko Připojit (dialog ho povoluje podle výběru)
+    ///   - connectAction: akce tlačítka Připojit
+    static func dialogButtons(target: AnyObject, close: Selector, connect: NSButton, connectAction: Selector) -> NSStackView {
+        let closeButton = DialogButton(title: tr("Zavřít"), target: target, action: close)
+        connect.target = target
+        connect.action = connectAction
+        connect.keyEquivalent = "\r"
+        let stack = NSStackView(views: [closeButton, connect])
+        stack.spacing = 10
+        return stack
+    }
+
     /// Tlačítka +/−/duplikovat pod seznamem uložených připojení (sdílí i dialog
     /// Síť): větší tlačítka se zřetelnějšími symboly, těsně vedle sebe.
     /// - Parameters:
@@ -396,8 +417,8 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
     static func listButtons(target: AnyObject, add: Selector, remove: NSButton, removeAction: Selector,
                             duplicate: NSButton, duplicateAction: Selector,
                             toolTips: (add: String, remove: String, duplicate: String)) -> NSStackView {
-        let addButton = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Přidat"))!,
-                                 target: target, action: add)
+        let addButton = DialogButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Přidat"))!,
+                                     target: target, action: add)
         remove.image = NSImage(systemSymbolName: "minus", accessibilityDescription: tr("Odebrat"))
         remove.target = target
         remove.action = removeAction
@@ -851,14 +872,26 @@ private final class ViewerWindow: NSWindow {
 /// Popup, na který se dá dostat Tabem i při vypnuté „Navigaci klávesnicí“
 /// v systému (jinak by Tab skákal jen po textových polích).
 final class KeyLoopPopUpButton: NSPopUpButton {
-    override var canBecomeKeyView: Bool { isEnabled }
+    override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 }
 
 /// Tlačítko (checkbox), na které se dá dostat Tabem i při vypnuté
 /// „Navigaci klávesnicí“ v systému. Enter na něm stiskne výchozí tlačítko
 /// dialogu (checkbox nepřepíná) – na rozdíl od DialogButton.
 class KeyLoopButton: NSButton {
-    override var canBecomeKeyView: Bool { isEnabled }
+    override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+}
+
+extension NSWindow {
+    /// Pevné pořadí Tabu (Shift+Tab obráceně) přes dané prvky v kruhu.
+    /// Skryté a neaktivní prvky Tab přeskočí sám (canBecomeKeyView).
+    /// - Parameter views: prvky v pořadí Tabu
+    func setKeyViewLoop(_ views: [NSView]) {
+        autorecalculatesKeyViewLoop = false
+        for (view, next) in zip(views, views.dropFirst() + views.prefix(1)) {
+            view.nextKeyView = next
+        }
+    }
 }
 
 /// Akční tlačítko dialogu: dosažitelné Tabem jako KeyLoopButton a navíc ho
