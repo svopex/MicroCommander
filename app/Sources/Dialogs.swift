@@ -288,6 +288,8 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         scroll.documentView = tableView
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
+        // Sloupec se přizpůsobí šířce viditelné oblasti, aby text nezasahoval pod posuvník.
+        column.resizingMask = .autoresizingMask
         column.width = 200
 
         let addButton = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Přidat"))!,
@@ -349,24 +351,36 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         servers.count
     }
 
-    /// Řádek seznamu: název tučně, pod ním adresa šedě.
+    /// Řádek seznamu: název tučně, pod ním adresa šedě. Každý řádek je
+    /// samostatný jednořádkový popisek, aby se dlouhá adresa nezalomila
+    /// do třetího řádku mimo buňku, ale zkrátila se (celá je v tooltipu).
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         // Upravovaný server se kreslí z formuláře (název se mění při psaní).
         let server = row == editingIndex ? readForm(into: servers[row]) : servers[row]
-        let text = NSMutableAttributedString(string: server.displayName,
-                                             attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
-        text.append(NSAttributedString(string: "\n" + server.urlString,
-                                       attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
-        let label = NSTextField(labelWithAttributedString: text)
-        label.lineBreakMode = .byTruncatingTail
-        label.maximumNumberOfLines = 2
+        let nameLabel = NSTextField(labelWithString: server.displayName)
+        nameLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        nameLabel.lineBreakMode = .byTruncatingTail
+        // Adresa se zkracuje uprostřed – začátek (protokol, uživatel) i konec (port) zůstanou vidět.
+        let urlLabel = NSTextField(labelWithString: server.urlString)
+        urlLabel.font = NSFont.systemFont(ofSize: 11)
+        urlLabel.textColor = .secondaryLabelColor
+        urlLabel.lineBreakMode = .byTruncatingMiddle
+        let lines = NSStackView(views: [nameLabel, urlLabel])
+        lines.orientation = .vertical
+        lines.alignment = .leading
+        lines.spacing = 0
         let cell = NSTableCellView()
-        label.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(label)
+        cell.toolTip = server.displayName + "\n" + server.urlString
+        lines.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(lines)
+        // Popisky se smí zúžit pod svou přirozenou šířku (jinak by se nezkracovaly).
+        for label in [nameLabel, urlLabel] {
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -6),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            lines.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+            lines.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+            lines.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
     }
