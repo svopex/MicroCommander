@@ -16,7 +16,7 @@ enum NetworkAuth: Int, Codable {
 
 /// Uložená sdílená složka sítě Windows. Heslo se v profilu nikdy neukládá –
 /// jen volitelně v Klíčence pod `id`.
-struct NetworkShare: Codable, Equatable {
+struct NetworkShare: Codable, Equatable, SavedConnection {
     var id = UUID()
     /// Název v nabídce; prázdný = „složka na serveru“.
     var name = ""

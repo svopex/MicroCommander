@@ -6,7 +6,8 @@
 // s nadpisem, dole OK / Zrušit – změny se uloží až tlačítkem OK. Stránka
 // Klávesnice mění klávesové zkratky všech příkazů (KeyBindings). Vlevo dole
 // Obnovit vše (výchozí hodnoty), Načíst ze souboru… a Uložit do souboru…
-// (SettingsSnapshot – nastavení jako soubor JSON).
+// (SettingsSnapshot – nastavení jako soubor JSON včetně uložených připojení
+// a nabídky disků, hesla na přání).
 
 import AppKit
 import UniformTypeIdentifiers
@@ -126,10 +127,14 @@ struct SettingsSnapshot: Codable, Equatable {
     var colorScheme = PanelColorScheme.defaultScheme
     /// Klávesnice: změny zkratek oproti výchozím (název příkazu → zkratky).
     var keyBindings: [String: [Shortcut]] = [:]
+    /// Servery, sdílené složky a nabídka disků; nil = beze změny (výchozí
+    /// nastavení a soubor ze starší verze uložená připojení nemění).
+    var connections: ConnectionsSnapshot?
 
     init() {}
 
-    // Klíče v souboru odpovídají názvům předvoleb (viz README).
+    // Klíče v souboru odpovídají názvům předvoleb (viz README); klíče
+    // připojení a nabídky disků má ConnectionsSnapshot.
     private enum CodingKeys: String, CodingKey {
         case format, version
         case savePanelPaths, showHiddenFiles, showMiddleBar, colorScheme, keyBindings
@@ -147,6 +152,7 @@ struct SettingsSnapshot: Codable, Equatable {
         snapshot.showMiddleBar = Settings.showMiddleBar
         snapshot.colorScheme = Settings.colorScheme
         snapshot.keyBindings = KeyBindings.overrides
+        snapshot.connections = .current
         return snapshot
     }
 
@@ -168,6 +174,7 @@ struct SettingsSnapshot: Codable, Equatable {
         if KeyBindings.overrides != keyBindings {
             KeyBindings.overrides = keyBindings
         }
+        connections?.apply()
     }
 
     // MARK: Soubor
@@ -195,6 +202,8 @@ struct SettingsSnapshot: Codable, Equatable {
         // Zkratky jen v rozsahu, který jde nastavit i v dialogu.
         keyBindings = KeyBindings.sanitized(
             try container.decodeIfPresent([String: [Shortcut]].self, forKey: .keyBindings) ?? [:])
+        // Připojení jen ze souboru, který je obsahuje (jinak zůstanou uložená).
+        connections = try ConnectionsSnapshot(from: decoder)
     }
 
     /// Uložení do souboru: značka formátu, verze a všechny volby.
@@ -208,6 +217,7 @@ struct SettingsSnapshot: Codable, Equatable {
         try container.encode(showMiddleBar, forKey: .showMiddleBar)
         try container.encode(colorScheme.rawValue, forKey: .colorScheme)
         try container.encode(keyBindings, forKey: .keyBindings)
+        try connections?.encode(to: encoder)
     }
 
     /// Načte nastavení ze souboru JSON. Neplatný obsah hlásí jako
@@ -223,12 +233,16 @@ struct SettingsSnapshot: Codable, Equatable {
     }
 
     /// Zapíše nastavení do souboru JSON (čitelně odsazený, klíče abecedně –
-    /// stejné nastavení dá vždy stejný soubor).
+    /// stejné nastavení dá vždy stejný soubor). Soubor s hesly čte a zapisuje
+    /// jen vlastník (práva 600).
     /// - Parameter url: cílový soubor (existující se přepíše)
     func write(to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(self).write(to: url, options: .atomic)
+        if connections?.hasPasswords == true {
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
     }
 }
 
@@ -278,6 +292,10 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private var visibleCommands: [Command] = []
     private var removeButton: NSButton!
     private var resetButton: NSButton!
+
+    /// Servery, sdílené složky a nabídka disků k uložení tlačítkem OK (v dialogu
+    /// se nezobrazují; nil = beze změny).
+    private var draftConnections: ConnectionsSnapshot?
 
     /// Zobrazí okno Nastavení s aktuálními hodnotami (vytvoří ho při prvním otevření).
     static func show() {
@@ -349,11 +367,14 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         // Vlevo dole: výchozí hodnoty a nastavení v souboru. Všechna tři tlačítka
         // pracují s hodnotami v dialogu – platit začnou až tlačítkem OK.
         let resetAllButton = NSButton(title: tr("Obnovit vše"), target: self, action: #selector(resetAllSettingsClicked(_:)))
-        resetAllButton.toolTip = tr("Nastaví všechny volby i klávesové zkratky na výchozí hodnoty (uloží se až tlačítkem OK).")
+        resetAllButton.toolTip = tr("Nastaví všechny volby i klávesové zkratky na výchozí hodnoty; servery, "
+                                    + "sdílené složky a nabídku disků ponechá (uloží se až tlačítkem OK).")
         let importButton = NSButton(title: tr("Načíst ze souboru…"), target: self, action: #selector(importClicked(_:)))
-        importButton.toolTip = tr("Načte do dialogu nastavení uložené v souboru (uloží se až tlačítkem OK).")
+        importButton.toolTip = tr("Načte do dialogu nastavení uložené v souboru; servery, sdílené složky a nabídku "
+                                  + "disků nahradí obsahem souboru (uloží se až tlačítkem OK).")
         let exportButton = NSButton(title: tr("Uložit do souboru…"), target: self, action: #selector(exportClicked(_:)))
-        exportButton.toolTip = tr("Uloží nastavení zobrazené v dialogu do souboru JSON.")
+        exportButton.toolTip = tr("Uloží nastavení zobrazené v dialogu do souboru JSON včetně FTP/SFTP serverů, "
+                                  + "sdílených složek sítě a nabídky disků (hesla na přání).")
         let fileButtons = NSStackView(views: [resetAllButton, importButton, exportButton])
         fileButtons.orientation = .horizontal
         fileButtons.spacing = 10
@@ -546,9 +567,14 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             snapshot.colorScheme = PanelColorScheme.allCases[max(0, schemePopup.indexOfSelectedItem)]
             // Ukládají se jen zkratky odlišné od výchozích.
             snapshot.keyBindings = KeyBindings.overrides(for: draftBindings)
+            snapshot.connections = draftConnections
             return snapshot
         }
         set {
+            // Snímek bez připojení (Obnovit vše, soubor ze starší verze) je ponechá.
+            if let connections = newValue.connections {
+                draftConnections = connections
+            }
             savePathsBox.state = newValue.savePanelPaths ? .on : .off
             showHiddenBox.state = newValue.showHiddenFiles ? .on : .off
             markDirsBox.state = newValue.markingIncludesDirs ? .on : .off
@@ -584,21 +610,32 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     // MARK: Výchozí hodnoty a soubor
 
-    /// Obnovit vše: všechny stránky dialogu na výchozí hodnoty (uloží až OK).
+    /// Obnovit vše: všechny stránky dialogu na výchozí hodnoty (uloží až OK);
+    /// servery, sdílené složky a nabídka disků zůstanou.
     @objc private func resetAllSettingsClicked(_ sender: Any?) {
         draft = .defaults
     }
 
     /// Uložit do souboru: nastavení zobrazené v dialogu (i rozpracované) jako JSON.
+    /// Mají-li některá připojení heslo v Klíčence, nabídne dialog zaškrtávátko
+    /// pro uložení hesel (výchozí ne – v souboru by byla čitelná).
     @objc private func exportClicked(_ sender: Any?) {
         guard let window else { return }
-        let snapshot = draft
+        var snapshot = draft
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "MicroCommander-nastaveni.json"
         panel.isExtensionHidden = false
+        let passwordsBox = NSButton(checkboxWithTitle: tr("Uložit i hesla z Klíčenky (v souboru budou nešifrovaná)"),
+                                    target: nil, action: nil)
+        if snapshot.connections?.hasKeychainPasswords == true {
+            panel.accessoryView = Self.accessoryView(passwordsBox)
+        }
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
+            // Bez zaškrtnutí ani hesla načtená dříve ze souboru (ještě neuložená).
+            snapshot.connections = passwordsBox.state == .on
+                ? snapshot.connections?.withPasswords() : snapshot.connections?.withoutPasswords()
             do {
                 try snapshot.write(to: url)
             } catch {
@@ -623,6 +660,22 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
                 self?.showFileError(tr("Nastavení se nepodařilo načíst."), error, after: panel)
             }
         }
+    }
+
+    /// Obal prvku pro accessoryView dialogu výběru souboru (s okraji).
+    /// - Parameter control: zobrazený prvek
+    private static func accessoryView(_ control: NSView) -> NSView {
+        let container = NSView()
+        control.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(control)
+        NSLayoutConstraint.activate([
+            control.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            control.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
+            control.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
+            control.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
+        ])
+        container.frame.size = container.fittingSize
+        return container
     }
 
     /// Chyba práce se souborem nastavení jako sheet okna.

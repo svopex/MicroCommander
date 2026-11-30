@@ -12,9 +12,17 @@ enum ServerAuth: Int, Codable {
     case password = 0, keyFile = 1, agent = 2
 }
 
+/// Uložené připojení s volitelným heslem v Klíčence (FTP/SFTP server, sdílená složka).
+protocol SavedConnection {
+    /// Účet položky v Klíčence.
+    var id: UUID { get }
+    /// Ukládá se heslo do Klíčenky?
+    var savePassword: Bool { get }
+}
+
 /// Uložený FTP/SFTP server. Heslo (u klíče heslo ke klíči) se v profilu nikdy
 /// neukládá – jen volitelně v Klíčence pod `id`.
-struct ServerProfile: Codable, Equatable {
+struct ServerProfile: Codable, Equatable, SavedConnection {
     var id = UUID()
     /// Název v nabídce; prázdný = „uživatel@server“.
     var name = ""
@@ -115,10 +123,11 @@ enum ServerStore {
         return (try? JSONDecoder().decode([ServerProfile].self, from: data)) ?? []
     }
 
-    /// Uloží servery.
+    /// Uloží servery a oznámí změnu nabídce disků.
     static func save(_ servers: [ServerProfile]) {
         guard let data = try? JSONEncoder().encode(servers) else { return }
         UserDefaults.standard.set(data, forKey: key)
+        NotificationCenter.default.post(name: PlaceStore.changed, object: nil)
     }
 }
 
@@ -206,6 +215,40 @@ struct ServerKeychain {
             removeSecret(for: id)
             loaded = ""
             hadStored = false
+        }
+    }
+
+    /// Uložená hesla profilů, které heslo ukládají (soubor nastavení s hesly);
+    /// profil bez hesla nebo s nedostupnou položkou se přeskočí.
+    /// - Parameter profiles: uložená připojení
+    /// - Returns: UUID profilu → heslo
+    func secrets(of profiles: [SavedConnection]) -> [String: String] {
+        var result: [String: String] = [:]
+        for profile in profiles where profile.savePassword {
+            if let secret = secret(for: profile.id), !secret.isEmpty {
+                result[profile.id.uuidString] = secret
+            }
+        }
+        return result
+    }
+
+    /// Srovná hesla s novým seznamem profilů (načtení nastavení ze souboru):
+    /// odebraný profil a profil, který heslo přestal ukládat, heslo ztratí;
+    /// heslo ze souboru se zapíše jen profilu, který heslo ukládá. Profil bez
+    /// hesla v souboru si dosavadní heslo ponechá.
+    /// - Parameters:
+    ///   - old: dosud uložené profily
+    ///   - new: nové profily
+    ///   - secrets: hesla ze souboru (UUID → heslo)
+    func reconcile(old: [SavedConnection], new: [SavedConnection], secrets: [String: String]) {
+        let newSaving = Set(new.filter(\.savePassword).map(\.id))
+        for profile in old where profile.savePassword && !newSaving.contains(profile.id) {
+            removeSecret(for: profile.id)
+        }
+        for profile in new where profile.savePassword {
+            if let secret = secrets[profile.id.uuidString], !secret.isEmpty {
+                setSecret(secret, for: profile.id)
+            }
         }
     }
 }

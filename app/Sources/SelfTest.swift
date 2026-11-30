@@ -694,8 +694,10 @@ final class UIKeyCheck {
     /// Nastavení v souboru (Nastavení › Uložit do souboru… / Načíst ze souboru…)
     /// a Obnovit vše: snímek projde souborem JSON beze změny, dialog ho ukáže
     /// a vrátí stejný, chybějící volby jsou výchozí, cizí a novější soubor se
-    /// odmítne a nepřiřaditelné zkratky se zahodí. Uložené předvolby se nemění
-    /// (pracuje se jen se snímky a s rozpracovanými hodnotami dialogu).
+    /// odmítne a nepřiřaditelné zkratky se zahodí. Připojení a nabídka disků
+    /// (i s hesly) projdou souborem, Obnovit vše a soubor bez nich je ponechají.
+    /// Uložené předvolby se nemění (pracuje se jen se snímky a s rozpracovanými
+    /// hodnotami dialogu).
     private func checkSettingsFile() {
         let file = URL(fileURLWithPath: TempFiles.newPath(suffix: ".json"))
         defer { try? FileManager.default.removeItem(at: file) }
@@ -711,15 +713,35 @@ final class UIKeyCheck {
             KeyBindings.name(of: .swap): [.char("k", keyCode: 40, .command)],
             KeyBindings.name(of: .editPlaces): [.function(12, .control)],
         ]
+        // Připojení a nabídka disků včetně hesel (soubor uložený s hesly).
+        var server = ServerProfile()
+        server.isSftp = true
+        server.host = "sftp.example.com"
+        server.savePassword = true
+        var share = NetworkShare()
+        share.host = "NAS"
+        share.share = "Data"
+        var connections = ConnectionsSnapshot(servers: [server], networkShares: [share])
+        connections.places = PlacesState(order: [Place.key(server: server.id), Place.key(drive: "/")],
+                                         hidden: [Place.key(network: share.id)],
+                                         folders: [CustomFolder(path: "/tmp", title: "Dočasné")],
+                                         shortcuts: [Place.key(server: server.id): 3])
+        connections.serverPasswords = [server.id.uuidString: "tajné"]
+        custom.connections = connections
         try? custom.write(to: file)
         check((try? SettingsSnapshot.read(from: file)) == custom && custom != SettingsSnapshot.defaults, "nastavení projde souborem JSON beze změny")
+        let permissions = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
+        check(permissions == 0o600, "soubor s hesly čte jen vlastník (\(String(permissions ?? 0, radix: 8)))")
 
-        // Dialog: načtený snímek se ukáže ve všech stránkách a Obnovit vše vrátí výchozí.
+        // Dialog: načtený snímek se ukáže ve všech stránkách, Obnovit vše vrátí
+        // výchozí volby a připojení ponechá.
         let dialog = SettingsWindowController()
         dialog.draft = custom
         check(dialog.draft == custom, "dialog Nastavení ukáže hodnoty načtené ze souboru")
         dialog.draft = .defaults
-        check(dialog.draft == SettingsSnapshot.defaults, "Obnovit vše nastaví v dialogu výchozí hodnoty")
+        var resetExpected = SettingsSnapshot.defaults
+        resetExpected.connections = connections
+        check(dialog.draft == resetExpected, "Obnovit vše nastaví v dialogu výchozí hodnoty a připojení ponechá")
 
         /// Zapíše text jako soubor nastavení a zkusí ho načíst.
         func read(_ json: String) -> Result<SettingsSnapshot, Error> {
@@ -732,6 +754,11 @@ final class UIKeyCheck {
         expected.showMiddleBar = true
         check((try? read(#"{"format": "\#(format)", "showMiddleBar": true}"#).get()) == expected,
               "chybějící volby v souboru dostanou výchozí hodnoty")
+        // Soubor jen se seznamem serverů: ostatní připojení prázdná, zkratka mimo 0–9 se zahodí.
+        let partial = try? read(#"{"format": "\#(format)", "servers": [{"host": "ftp.example.com"}], "placeShortcuts": {"a": 12}}"#).get()
+        check(partial?.connections?.servers.map(\.host) == ["ftp.example.com"] && partial?.connections?.networkShares == []
+              && partial?.connections?.places == PlacesState(),
+              "soubor s částí připojení: chybějící seznamy prázdné, neplatná zkratka pryč")
         // Cizí JSON a novější verze formátu.
         let foreignRejected = if case .failure(SettingsFileError.notSettings) = read(#"{"showMiddleBar": true}"#) { true } else { false }
         check(foreignRejected, "cizí soubor JSON se jako nastavení odmítne")

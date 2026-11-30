@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.2.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.3.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 
@@ -27,7 +27,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - Změny pro uživatele se zapisují průběžně do obou souborů do sekce
   `## Připravovaná verze` (`## Upcoming version`) nahoře. Vydání: sekci přejmenovat na
   `## X.Y.Z – datum`, zvýšit verzi v `Info.plist`, commitnout a přidat tag
-  `vX.Y.Z` (`git tag v0.2.0 && git push origin v0.2.0`).
+  `vX.Y.Z` (`git tag v0.3.0 && git push origin v0.3.0`).
 
 ## Funkce
 
@@ -60,7 +60,8 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   při ukončení aplikace se jí připojené složky odpojí.
 - **Nastavení** ve stylu Konfigurace Salamandera: panely, barevná schémata (macOS,
   Open Salamander, Windows Explorer, Norton Commander, DOS Navigator), lišta mezi
-  panely, všechny klávesové zkratky, uložení do souboru JSON a načtení z něj.
+  panely, všechny klávesové zkratky, uložení do souboru JSON a načtení z něj
+  (i s FTP/SFTP servery, sdílenými složkami a nabídkou disků, hesla na přání).
 - **Dialogy ve stylu Salamandera** ovladatelné z klávesnice (Tab přes všechny prvky,
   Enter, Escape); systémové zůstávají jen dialogy výběru souboru.
 - **O aplikaci:** verze, sestavení a systém (Kopírovat informace), odkazy na web,

@@ -67,6 +67,34 @@ struct CustomFolder: Codable, Equatable {
     var title: String
 }
 
+/// Uložený stav nabídky disků (pořadí, skrytí, vlastní adresáře, zkratky)
+/// pro soubor nastavení – stejné hodnoty jako v UserDefaults.
+struct PlacesState: Equatable {
+    /// Uložené pořadí klíčů míst (nil = výchozí pořadí, nic uloženo).
+    var order: [String]?
+    /// Klíče skrytých míst.
+    var hidden: [String] = []
+    /// Vlastní adresáře v pořadí přidání.
+    var folders: [CustomFolder] = []
+    /// Zkratky míst: klíč místa → číslice 0–9 (⌘0–⌘9).
+    var shortcuts: [String: Int] = [:]
+
+    /// Kopie jen se zkratkami, které jdou nastavit i v dialogu Upravit nabídku
+    /// disků: číslice 0–9, každá u jediného místa (ručně upravený soubor).
+    func sanitized() -> PlacesState {
+        var copy = self
+        var used = Set<Int>()
+        copy.shortcuts = [:]
+        // Abecední pořadí klíčů – při duplicitě vyhraje vždy stejné místo.
+        for (key, digit) in shortcuts.sorted(by: { $0.key < $1.key }) where (0...9).contains(digit) {
+            if used.insert(digit).inserted {
+                copy.shortcuts[key] = digit
+            }
+        }
+        return copy
+    }
+}
+
 /// Pořadí, skrytí a vlastní adresáře nabídky disků (UserDefaults).
 enum PlaceStore {
     /// Oznámení o změně (lišta disků se překreslí).
@@ -276,6 +304,29 @@ enum PlaceStore {
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         folders[index].title = trimmed.isEmpty ? (path as NSString).lastPathComponent : trimmed
         saveFolders(folders)
+    }
+
+    // MARK: Soubor nastavení
+
+    /// Celý uložený stav nabídky disků (Nastavení › Uložit do souboru…).
+    static var savedState: PlacesState {
+        PlacesState(order: UserDefaults.standard.stringArray(forKey: orderKey),
+                    hidden: hiddenKeys.sorted(), folders: customFolders(), shortcuts: shortcuts)
+    }
+
+    /// Nahradí uložený stav nabídky disků (Načíst ze souboru… a OK) a oznámí změnu.
+    /// - Parameter state: stav ze souboru; pořadí nil = výchozí pořadí
+    static func restore(_ state: PlacesState) {
+        let defaults = UserDefaults.standard
+        if let order = state.order {
+            defaults.set(order, forKey: orderKey)
+        } else {
+            defaults.removeObject(forKey: orderKey)
+        }
+        defaults.set(state.hidden.sorted(), forKey: hiddenKey)
+        defaults.set(state.shortcuts, forKey: shortcutsKey)
+        // saveFolders zapíše adresáře a zároveň oznámí změnu
+        saveFolders(state.folders)
     }
 
     private static func notify() {

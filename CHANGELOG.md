@@ -1,5 +1,9 @@
 # Historie změn
 
+## 0.3.0 – 2026-11-30
+
+- Nastavení › Uložit do souboru… / Načíst ze souboru… přenáší i FTP/SFTP servery, sdílené složky sítě a nabídku disků (vlastní adresáře, pořadí, skrytí, zkratky ⌘0–⌘9); hesla z Klíčenky jen po zaškrtnutí při uložení (soubor pak čte jen vlastník). Obnovit vše připojení a nabídku disků ponechá.
+
 ## 0.2.0 – 2026-11-30
 
 - Síť Windows (⇧F11, nabídka disků › Síť…): uložené sdílené složky SMB s heslem v Klíčence, připojení do /Volumes jako ve Finderu, položky v nabídce disků i v Upravit nabídku disků; F12 síťový svazek odpojí (používaný po dotazu násilím), při ukončení aplikace se připojené složky odpojí.
