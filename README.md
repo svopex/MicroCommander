@@ -24,10 +24,12 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - Historie změn je v [CHANGELOG.md](CHANGELOG.md) (česky) a [CHANGELOG.en.md](CHANGELOG.en.md)
   (anglicky). Makefile je kopíruje do balíčku a aplikace je zobrazí v jazyce rozhraní
   v O aplikaci › **Historie změn** (formát: nadpisy `#`/`##`/`###`, odrážky `- `, vše na jednom řádku).
-- Změny pro uživatele se zapisují průběžně do obou souborů do sekce
-  `## Připravovaná verze` (`## Upcoming version`) nahoře. Vydání: sekci přejmenovat na
-  `## X.Y.Z – datum`, zvýšit verzi v `Info.plist`, commitnout a přidat tag
-  `vX.Y.Z` (`git tag v0.3.0 && git push origin v0.3.0`).
+- **Každou změnu viditelnou pro uživatele je nutné zapsat do changelogu** (oba soubory,
+  ve stejném commitu) do sekce `## Připravovaná verze` (`## Upcoming version`) nahoře.
+  Vydání: sekci přejmenovat na `## X.Y.Z – datum`, zvýšit verzi v `Info.plist`, commitnout
+  a přidat tag `vX.Y.Z` (`git tag v0.3.0 && git push origin v0.3.0`).
+- Changelog i verze se do balíčku kopírují při sestavení – po jejich změně aplikaci znovu
+  sestavit (`make app`), jinak O aplikaci ukazuje starou verzi a historii.
 
 ## Funkce
 
