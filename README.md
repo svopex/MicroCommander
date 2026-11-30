@@ -429,7 +429,7 @@ jako standardní funkční klávesy“). Přehled zobrazí F1.
   místě, kde panel je. ↑/↓ cyklí (z poslední položky na první a obráceně),
   Home/End, číslice 1–9 (horní řada i numerická klávesnice) položku rovnou
   vyberou a otevřou, Enter potvrdí, Escape nebo klik mimo
-  zavře. **Pořadí** je jedno společné pro všechny položky (disky, adresáře
+  zavře. Najetí myší označí řádek pod kurzorem. **Pořadí** je jedno společné pro všechny položky (disky, adresáře
   i servery lze libovolně promíchat); výchozí Domů, „/“, svazky, adresáře,
   servery. Mění se šipkami nahoru/dolů vpravo v řádku, klávesami ⌥↑ / ⌥↓
   (⌘↑ / ⌘↓), v dialogu Upravit nabídku disků nebo pravým tlačítkem na liště

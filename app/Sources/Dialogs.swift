@@ -300,9 +300,13 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         duplicateButton.image = NSImage(systemSymbolName: "plus.square.on.square", accessibilityDescription: tr("Duplikovat"))
         duplicateButton.target = self
         duplicateButton.action = #selector(duplicateClicked(_:))
+        // Větší tlačítka pod seznamem se zřetelnějšími symboly.
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         for button in [addButton, removeButton, duplicateButton] {
             button.bezelStyle = .smallSquare
-            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            button.image = button.image?.withSymbolConfiguration(symbolConfig)
+            button.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         }
         addButton.toolTip = tr("Přidat server")
         removeButton.toolTip = tr("Odebrat vybraný server")
@@ -323,23 +327,27 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
+        // Šířka dialogu plyne z obsahu (seznam + mřížka + okraje), bez prázdného
+        // místa vpravo. Šířka mřížky se změří teď, kdy jsou vidět všechny řádky
+        // (i nejširší řádek klíče), aby okno neměnilo šířku při skrývání řádků.
+        let gridWidth = ceil(grid.fittingSize.width)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
-            scroll.widthAnchor.constraint(equalToConstant: 210),
+            scroll.widthAnchor.constraint(equalToConstant: 270),
             listButtons.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -1),
             listButtons.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             listButtons.bottomAnchor.constraint(equalTo: buttons.bottomAnchor),
             grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             grid.leadingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: 18),
-            grid.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -18),
+            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
+            grid.widthAnchor.constraint(equalToConstant: gridWidth),
             noteLabel.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 10),
             noteLabel.leadingAnchor.constraint(equalTo: grid.leadingAnchor),
             noteLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
             buttons.topAnchor.constraint(greaterThanOrEqualTo: noteLabel.bottomAnchor, constant: 12),
             buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
             buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
-            content.widthAnchor.constraint(equalToConstant: 760),
             content.heightAnchor.constraint(greaterThanOrEqualToConstant: 380),
         ])
         window?.contentView = content
@@ -1277,9 +1285,29 @@ extension NSAttributedString {
 final class DriveTableView: NSTableView {
     weak var chooser: DriveChooser?
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Sledování pohybu myši po viditelné ploše tabulky; .inVisibleRect
+        // drží oblast aktuální samo, stačí ji přidat jednou.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError(tr("Není podporováno"))
+    }
+
     override func keyDown(with event: NSEvent) {
         if chooser?.handleKey(event) != true {
             super.keyDown(with: event)
+        }
+    }
+
+    /// Řádek pod kurzorem se označí (jako v systémové nabídce); bez posunu
+    /// seznamu, aby se při pohybu u okraje neodroloval pod myší.
+    override func mouseMoved(with event: NSEvent) {
+        let hoveredRow = row(at: convert(event.locationInWindow, from: nil))
+        if hoveredRow >= 0, hoveredRow != selectedRow {
+            selectRowIndexes(IndexSet(integer: hoveredRow), byExtendingSelection: false)
         }
     }
 }
