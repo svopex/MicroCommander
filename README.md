@@ -36,7 +36,8 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   režimy Stručný, Podrobný, Ikony, Miniatury, Dlaždice a Typy, skryté soubory,
   rychlé hledání psaním, historie, automatické obnovení po změně zvenku, víc oken.
 - **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ (jen čtení,
-  i zaheslované ZIP AES/ZipCrypto), FTP a SFTP (heslo, soubor s klíčem, ssh-agent).
+  i zaheslované ZIP AES/ZipCrypto), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
+  sdílené složky sítě Windows (SMB, připojené systémově do `/Volumes`).
   Kopírování, přesun a mazání fungují mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,
   přejmenování v panelu, Duplikovat, Zabalit do ZIP (i AES-256), rozbalení, Změnit
@@ -49,10 +50,14 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   (stejný disk přesun, s ⌥ kopie; jiný disk kopie, s ⌘ přesun).
 - **Vestavěný terminál** (SwiftTerm): řádek s login shellem pod panely, na celé okno,
   záložky; shell jde za aktivním panelem a `cd` v shellu přesune panel.
-- **Nabídka disků:** disky, vlastní adresáře a uložené FTP/SFTP servery ve volném
+- **Nabídka disků:** disky, vlastní adresáře, uložené FTP/SFTP servery a sdílené složky ve volném
   pořadí, skrývání, zkratky ⌘0–⌘9; dialog Upravit nabídku disků.
 - **FTP/SFTP servery:** seznam uložených serverů, hesla v Klíčence (služba
   „MicroCommander FTP/SFTP“), každý panel může být připojený k jinému serveru.
+- **Síť Windows (⇧F11):** uložené sdílené složky (`\\POČÍTAČ\složka`, uživatel nebo
+  účet Microsoft, doména, host), heslo v Klíčence („MicroCommander SMB“); připojení
+  přes NetFS jako ve Finderu, bez jména složky výběr ze seznamu; F12 svazek odpojí,
+  při ukončení aplikace se jí připojené složky odpojí.
 - **Nastavení** ve stylu Konfigurace Salamandera: panely, barevná schémata (macOS,
   Open Salamander, Windows Explorer, Norton Commander, DOS Navigator), lišta mezi
   panely, všechny klávesové zkratky, uložení do souboru JSON a načtení z něj.
@@ -75,7 +80,7 @@ vyžadují Fn (nebo volbu „Používat F1, F2 atd. jako standardní funkční k
 | F2, F3, F4, ⇧F4 | přejmenovat, prohlížeč, editor, nový soubor |
 | F5, F6, F7 | kopírovat, přesunout, nový adresář |
 | F8 / ⇧F8 (⌘F8) | smazat do koše / trvale |
-| F9, F10, F11, F12 | Terminal, ukončit, FTP/SFTP servery, odpojit / zavřít archiv |
+| F9, F10, F11, ⇧F11, F12 | Terminal, ukončit, FTP/SFTP servery, síť Windows, odpojit / zavřít archiv |
 | ⌘F12, ⌘T, ⌃Tab | terminál na celé okno, nová záložka, panel ↔ terminál |
 | ⌃↩, ⌃[ / ⌃] | cesta položky / levého či pravého panelu do terminálu |
 | ⌥F1 / ⌥F2 | nabídka disků vlevo / vpravo |
@@ -128,7 +133,7 @@ core/  salcore (Rust)    – veškerá logika: VFS, operace, hledání, archivy,
 - **UI** (`app/Sources`): `Core.swift` obálka C ABI, `Panel*.swift` a `FileGridView.swift`
   panely, `WindowController.swift` okno a příkazy, `Dialogs.swift` dialogy a nabídka
   disků, `TerminalPane.swift` terminál, `FindWindow.swift` hledání, `Settings.swift`,
-  `KeyBindings.swift`, `ColorScheme.swift`, `Servers.swift`, `Places.swift`, `Bars.swift`,
+  `KeyBindings.swift`, `ColorScheme.swift`, `Servers.swift`, `Network.swift`, `Places.swift`, `Bars.swift`,
   `Attributes.swift`, `Permissions.swift`, `DriveInfo.swift`, `OccupiedSpace.swift`,
   `Localization.swift`, `About.swift`, `Changelog.swift`, `SelfTest.swift`, `main.swift`.
 - **Další:** `tests/` (smoke test FFI, SFTP test), `tools/` (ikona, kontrola překladů,

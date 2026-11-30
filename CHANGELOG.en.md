@@ -1,5 +1,10 @@
 # Changelog
 
+## Upcoming version
+
+- Windows network (⇧F11, drive menu › Network…): saved SMB shared folders with the password in the Keychain, mounted under /Volumes like in Finder, listed in the drive menu and in Edit Drive Menu; F12 disconnects a network volume (one in use after a prompt, forcibly), and shares mounted by the app are disconnected when it quits.
+- Drive menu: after the ninth item the keys continue with A, B, C…, and all item names are aligned.
+
 ## 0.1.0 – 2026-11-30
 
 - First numbered version: version and build number in the About window and this changelog (About › Changelog).

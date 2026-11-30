@@ -7,6 +7,12 @@
 
 import AppKit
 
+/// Pole pevné délky ze struktury statfs (C řetězec, např. f_mntonname) jako String.
+/// - Parameter field: pole struktury statfs
+func statfsString<Field>(_ field: Field) -> String {
+    withUnsafeBytes(of: field) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+}
+
 /// Údaje o svazku (připojeném souborovém systému).
 struct VolumeInfo {
     /// Název svazku.
@@ -38,13 +44,9 @@ struct VolumeInfo {
     static func load(path: String) -> VolumeInfo? {
         var stats = statfs()
         guard statfs(path, &stats) == 0 else { return nil }
-        // Pole pevné délky ze struktury statfs (C řetězce) převedeme na String.
-        func string<Field>(_ field: Field) -> String {
-            withUnsafeBytes(of: field) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
-        }
-        let mountPoint = string(stats.f_mntonname)
-        let device = string(stats.f_mntfromname)
-        let typeName = string(stats.f_fstypename)
+        let mountPoint = statfsString(stats.f_mntonname)
+        let device = statfsString(stats.f_mntfromname)
+        let typeName = statfsString(stats.f_fstypename)
 
         // Vlastnosti svazku z Foundation (název, UUID, typ, podporované funkce).
         let keys: Set<URLResourceKey> = [

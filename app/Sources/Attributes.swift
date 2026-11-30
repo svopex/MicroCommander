@@ -23,9 +23,10 @@ struct AttributeChanges {
     var recursive = false
 }
 
-/// Chyba posledního systémového volání (errno) jako NSError s popisem.
-func posixError() -> Error {
-    NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+/// Chyba systémového volání (errno) jako NSError s lokalizovaným popisem.
+/// - Parameter code: kód errno (výchozí = poslední chyba)
+func posixError(_ code: Int32 = errno) -> Error {
+    NSError(domain: NSPOSIXErrorDomain, code: Int(code))
 }
 
 /// Unixový čas jako timespec (sekundy + nanosekundy).

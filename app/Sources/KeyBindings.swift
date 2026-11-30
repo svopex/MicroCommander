@@ -201,6 +201,7 @@ extension Command {
         case .newWindow: return tr("Nové okno")
         case .quit: return tr("Ukončit")
         case .connect: return tr("FTP/SFTP servery")
+        case .network: return tr("Síť – sdílené složky Windows")
         case .disconnect: return tr("Odpojit / zavřít archiv")
         case .sortName: return tr("Řadit podle jména")
         case .sortExt: return tr("Řadit podle přípony")
@@ -272,6 +273,7 @@ extension Command {
         case .delete: return tr("Smazat")
         case .deletePermanent: return tr("Smazat trvale")
         case .connect: return tr("Připojit")
+        case .network: return tr("Síť")
         case .disconnect: return tr("Odpojit")
         case .sortName: return tr("Jméno")
         case .sortExt: return tr("Přípona")
@@ -355,6 +357,7 @@ enum KeyBindings {
         (.newWindow, [char("n", .command)]),
         (.quit, [.function(10), .function(4, .option)]),
         (.connect, [.function(11)]),
+        (.network, [.function(11, .shift)]),
         (.disconnect, [.function(12)]),
         (.changeDir, [.function(7, .shift)] + cmdCtrl("g")),
         (.changeAttributes, cmdCtrlFunction(2)),

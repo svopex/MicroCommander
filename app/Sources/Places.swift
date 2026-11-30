@@ -2,20 +2,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // Místa v nabídce disků (⌥F1/⌥F2) a na liště disků: systémové disky, vlastní
-// adresáře uživatele a uložené FTP/SFTP servery v jednom společném pořadí,
+// adresáře uživatele, uložené FTP/SFTP servery a sdílené složky sítě Windows
+// v jednom společném pořadí,
 // s možností libovolnou položku skrýt. Dialog „Upravit nabídku disků…“.
 
 import AppKit
 
-/// Položka nabídky disků (disk, vlastní adresář nebo server).
+/// Položka nabídky disků (disk, vlastní adresář, server nebo sdílená složka).
 struct Place {
     enum Kind {
         case drive
         case folder
         case server(ServerProfile)
+        /// Sdílená složka sítě Windows; mountPath = přípojný bod, je-li připojená.
+        case network(NetworkShare, mountPath: String?)
     }
 
-    /// Trvalý klíč pro pořadí a skrytí („drive:/cesta“, „folder:/cesta“, „server:UUID“).
+    /// Trvalý klíč pro pořadí a skrytí („drive:/cesta“, „folder:/cesta“,
+    /// „server:UUID“, „network:UUID“).
     let key: String
     let kind: Kind
     let title: String
@@ -23,17 +27,15 @@ struct Place {
     let detail: String
     let icon: NSImage?
 
-    /// Cesta na disku (nil u serveru).
+    /// Cesta na disku (nil u serveru a nepřipojené sdílené složky).
     var path: String? {
-        if case .server = kind { return nil }
-        return detail
+        switch kind {
+        case .drive, .folder: return detail
+        case .server: return nil
+        case .network(_, let mountPath): return mountPath
+        }
     }
 
-    /// Je položka server?
-    var isServer: Bool {
-        if case .server = kind { return true }
-        return false
-    }
 
     /// Je položka vlastní adresář?
     var isFolder: Bool {
@@ -45,6 +47,7 @@ struct Place {
     static func key(drive path: String) -> String { "drive:" + path }
     static func key(folder path: String) -> String { "folder:" + path }
     static func key(server id: UUID) -> String { "server:" + id.uuidString }
+    static func key(network id: UUID) -> String { "network:" + id.uuidString }
 
     /// Popis typu položky pro dialog úprav.
     var kindName: String {
@@ -52,6 +55,7 @@ struct Place {
         case .drive: return tr("Disk")
         case .folder: return tr("Adresář")
         case .server(let server): return server.isSftp ? "SFTP" : "FTP"
+        case .network: return "SMB"
         }
     }
 }
@@ -104,7 +108,8 @@ enum PlaceStore {
             ?? [NSHomeDirectory(), "/"].map(Place.key(drive:))
     }
 
-    /// Místa v přirozeném pořadí: kořen, domov, svazky, vlastní adresáře, servery.
+    /// Místa v přirozeném pořadí: kořen, domov, svazky, vlastní adresáře,
+    /// servery, sdílené složky sítě.
     private static func naturalPlaces() -> [Place] {
         func icon(_ path: String) -> NSImage {
             let image = NSWorkspace.shared.icon(forFile: path)
@@ -116,12 +121,21 @@ enum PlaceStore {
             Place(key: Place.key(drive: NSHomeDirectory()), kind: .drive, title: tr("Domů"), detail: NSHomeDirectory(),
                   icon: icon(NSHomeDirectory())),
         ]
-        // Svazky kromě systémového (ten je už jako "/").
-        let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsRootFileSystemKey]
+        // Svazky kromě systémového (ten je už jako "/"). Připojená uložená
+        // sdílená složka se jako disk neukazuje – je v nabídce jako síťová
+        // položka, která si zapamatuje svůj přípojný bod.
+        let shares = NetworkStore.load()
+        var shareMounts: [UUID: String] = [:]
+        let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsRootFileSystemKey, .volumeURLForRemountingKey]
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
         for url in urls {
             let values = try? url.resourceValues(forKeys: Set(keys))
             if values?.volumeIsRootFileSystem == true { continue }
+            if let remount = values?.volumeURLForRemounting,
+               let share = shares.first(where: { $0.matches(remountURL: remount) }) {
+                shareMounts[share.id] = url.path
+                continue
+            }
             result.append(Place(key: Place.key(drive: url.path), kind: .drive, title: values?.volumeName ?? url.lastPathComponent,
                                 detail: url.path, icon: icon(url.path)))
         }
@@ -137,6 +151,11 @@ enum PlaceStore {
         for server in ServerStore.load() {
             result.append(Place(key: Place.key(server: server.id), kind: .server(server), title: server.displayName,
                                 detail: server.urlString, icon: serverIcon))
+        }
+        let shareIcon = NSImage(systemSymbolName: NetworkShare.symbolName, accessibilityDescription: nil)
+        for share in shares {
+            result.append(Place(key: Place.key(network: share.id), kind: .network(share, mountPath: shareMounts[share.id]),
+                                title: share.displayName, detail: share.uncPath, icon: shareIcon))
         }
         return result
     }
@@ -363,7 +382,8 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
         noteLabel.textColor = .secondaryLabelColor
         noteLabel.stringValue = tr("Odškrtnutá místa se v nabídce disků (⌥F1/⌥F2) a na liště disků nezobrazí. "
             + "Pořadí změníte přetažením myší nebo šipkami. Zkratka ⌘0–⌘9 otevře místo v aktivním panelu. "
-            + "Název vlastního adresáře změníte dvojklikem. Servery se přidávají a odebírají ve správě FTP/SFTP serverů (F11).")
+            + "Název vlastního adresáře změníte dvojklikem. Servery se přidávají a odebírají ve správě FTP/SFTP serverů (F11), "
+            + "sdílené složky v dialogu Síť (⇧F11).")
 
         let content = NSView()
         for view in [scroll, noteLabel, buttons] as [NSView] {

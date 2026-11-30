@@ -854,6 +854,7 @@ final class UIKeyCheck {
             }
             self.checkDriveChooser()
             self.checkServerProfiles()
+            self.checkNetworkShares()
             self.probeMenuPeriod(dir: dir)
             self.checkKeyBindings()
             self.checkSettingsFile()
@@ -1336,6 +1337,10 @@ final class UIKeyCheck {
             if let path = ProcessInfo.processInfo.environment["SAL_CONNECT_SNAPSHOT"] {
                 self.writeSnapshot(ConnectWindowController(owner: self.controller), to: path)
             }
+            // Volitelný snímek dialogu Síť (sdílené složky Windows).
+            if let path = ProcessInfo.processInfo.environment["SAL_NETWORK_SNAPSHOT"] {
+                self.writeSnapshot(NetworkWindowController(owner: self.controller), to: path)
+            }
             // Volitelný snímek okna Nastavení.
             if let path = ProcessInfo.processInfo.environment["SAL_SETTINGS_SNAPSHOT"] {
                 self.writeSnapshot(SettingsWindowController(), to: path)
@@ -1399,12 +1404,23 @@ final class UIKeyCheck {
         // Kód 85 = „3“ na numerické klávesnici.
         _ = keypad.handleKey(event(85, Int(("3" as UnicodeScalar).value), [.numericPad]))
         self.check(keypadChoice == 2, "nabídka disků: 3 na numerické klávesnici vybere třetí položku")
+        // Za devátou položkou pokračují písmena A, B, C…; názvy začínají pod sebou.
+        let many = (0..<14).map { DriveChooser.Entry(title: "d\($0)", detail: "", icon: nil) }
+        var letterChoice: Int?
+        let letters = DriveChooser(entries: many, selected: 0) { letterChoice = $0 }
+        _ = letters.handleKey(event(11, Int(("b" as UnicodeScalar).value), []))
+        self.check(letterChoice == 10, "nabídka disků: B vybere jedenáctou položku")
+        self.check(DriveChooser.attributedTitle(many[9], row: 9).string.hasPrefix("A\t"),
+                   "nabídka disků: desátá položka má klávesu A")
+        let same = DriveChooser.Entry(title: "x", detail: "", icon: nil)
+        self.check(Set([0, 12, 40].map { DriveChooser.attributedTitle(same, row: $0).size().width }).count == 1,
+                   "nabídka disků: názvy s klávesou 1, D i bez klávesy začínají stejně")
         var cancelledChoice: Int?
         let other = DriveChooser(entries: entries, selected: 0) { cancelledChoice = $0 }
         _ = other.handleKey(event(KeyCode.escape, 0x1b, []))
         _ = other.handleKey(event(KeyCode.returnKey, 0x0d, []))
         self.check(cancelledChoice == nil, "nabídka disků: Escape zavře bez výběru")
-        // Změna pořadí: ⌥↓ / ⌥↑ přesouvají disk, poslední položka (FTP) se nehýbe.
+        // Změna pořadí: ⌥↓ / ⌥↑ přesouvají disk, pevná položka na konci (FTP) se nehýbe.
         var moves: [(Int, Int)] = []
         let reorder = DriveChooser(entries: entries, selected: 0, movableGroups: [0..<3]) { _ in }
         reorder.onMove = { moves.append(($0, $1)) }
@@ -1478,6 +1494,38 @@ final class UIKeyCheck {
         let list = [ftp, sftp]
         let decoded = (try? JSONEncoder().encode(list)).flatMap { try? JSONDecoder().decode([ServerProfile].self, from: $0) }
         self.check(decoded == list, "server: seznam se uloží a načte beze změny (JSON)")
+    }
+
+    /// Sdílené složky sítě Windows: rozbor adresy, URL pro NetFS (e-mail jako
+    /// uživatel, doména, mezery), porovnání s připojeným svazkem, JSON.
+    private func checkNetworkShares() {
+        let unc = parseNetworkAddress("\\\\SVOPEX-PC\\Temp\\Projekty")
+        self.check(unc?.host == "SVOPEX-PC" && unc?.share == "Temp/Projekty" && unc?.user == nil,
+                   "síť: \\\\POČÍTAČ\\složka\\cesta se rozdělí na server a složku")
+        let url = parseNetworkAddress("smb://jan%40example.com@nas.local/Data%20sdilena")
+        self.check(url?.host == "nas.local" && url?.share == "Data sdilena" && url?.user == "jan@example.com",
+                   "síť: smb:// adresa včetně uživatele s „@“")
+        self.check(parseNetworkAddress("SVOPEX-PC") == nil, "síť: samotné jméno počítače se nerozebírá")
+        var share = NetworkShare()
+        share.host = "SVOPEX-PC"
+        share.share = "Temp\\Projekty"
+        share.user = "svopex@gmail.com"
+        self.check(share.shareName == "Temp" && share.subpath == "Projekty", "síť: složka a podadresář")
+        self.check(share.uncPath == "\\\\SVOPEX-PC\\Temp\\Projekty", "síť: adresa UNC")
+        self.check(share.displayName == "Temp na SVOPEX-PC", "síť: název bez vyplnění = složka na serveru")
+        self.check(share.mountURL?.absoluteString == "smb://svopex%40gmail.com@SVOPEX-PC/Temp",
+                   "síť: URL s e-mailem jako uživatelem")
+        share.domain = "WORKGROUP"
+        share.share = "Moje data"
+        self.check(share.mountURL?.absoluteString == "smb://WORKGROUP;svopex%40gmail.com@SVOPEX-PC/Moje%20data",
+                   "síť: URL s doménou a mezerou ve jménu složky")
+        share.auth = .guest
+        self.check(share.mountURL?.absoluteString == "smb://SVOPEX-PC/Moje%20data", "síť: host nemá v URL uživatele")
+        self.check(share.matches(remountURL: URL(string: "smb://jiny@svopex-pc/moje%20DATA")!),
+                   "síť: připojený svazek se pozná bez ohledu na velikost písmen a uživatele")
+        self.check(!share.matches(remountURL: URL(string: "smb://SVOPEX-PC/Temp")!), "síť: jiná složka nepatří")
+        let decoded = (try? JSONEncoder().encode([share])).flatMap { try? JSONDecoder().decode([NetworkShare].self, from: $0) }
+        self.check(decoded == [share], "síť: seznam se uloží a načte beze změny (JSON)")
     }
 
     /// Počká (časovač run loopu) na splnění podmínky, max. 10 s.

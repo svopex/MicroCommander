@@ -274,10 +274,13 @@ final class PanelController: NSObject {
     }
 
     /// Zavře všechna zanořená VFS (archivy, FTP) a vrátí se na disk (F12).
-    func closeNested() {
-        guard let base = parentLocations.first else { return }
+    /// - Returns: false, pokud panel v žádném archivu ani na serveru není
+    @discardableResult
+    func closeNested() -> Bool {
+        guard let base = parentLocations.first else { return false }
         parentLocations.removeAll()
         leaveNested(to: base)
+        return true
     }
 
     /// Návrat ze zavíraného VFS do lokace, ze které se do něj vešlo

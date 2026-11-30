@@ -12,7 +12,7 @@ import AppKit
 enum Command: CaseIterable {
     case help, rename, view, edit, newFile, copy, move, duplicate, mkdir, changeDir, delete, deletePermanent
     case terminal, terminalFull, terminalNewTab, terminalCloseTab, terminalNextTab, terminalPreviousTab
-    case newWindow, quit, connect, disconnect
+    case newWindow, quit, connect, network, disconnect
     case sortName, sortExt, sortTime, sortSize, refresh, compare
     case driveLeft, driveRight, driveInfo, editPlaces, pack, unpack, find, calcSize
     case back, forward, up, root, home, swap, sameDir, sameDirOther, toggleHidden, copyDirPath, revealInFinder, changeAttributes
@@ -227,7 +227,8 @@ final class DriveBar: NSView {
     /// Místa na liště (index = tag tlačítka).
     private(set) var places: [Place] = []
     var onPlace: ((Place) -> Void)?
-    var onConnect: (() -> Void)?
+    /// Příkaz tlačítka na konci lišty (FTP/SFTP servery, Síť).
+    var onCommand: ((Command) -> Void)?
     /// Otevření dialogu „Upravit nabídku disků“ (kontextové menu).
     var onEditPlaces: (() -> Void)?
 
@@ -260,29 +261,44 @@ final class DriveBar: NSView {
         refresh()
     }
 
-    /// Načte zobrazená místa (bez serverů) a znovu sestaví tlačítka.
+    /// Načte zobrazená místa s cestou na disku (bez serverů a nepřipojených
+    /// sdílených složek) a znovu sestaví tlačítka; na konci tlačítka FTP/SFTP a Síť.
     func refresh() {
-        places = PlaceStore.visiblePlaces().filter { !$0.isServer }
+        places = PlaceStore.visiblePlaces().filter { $0.path != nil }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, place) in places.enumerated() {
-            let button = NSButton(title: place.title, image: place.icon ?? NSImage(), target: self, action: #selector(placeClicked(_:)))
-            button.bezelStyle = .texturedRounded
-            button.isBordered = false
-            button.imagePosition = .imageLeading
-            button.font = NSFont.systemFont(ofSize: 11)
+            let button = addButton(title: place.title, image: place.icon, action: #selector(placeClicked(_:)),
+                                   toolTip: tr("%@ – pravým tlačítkem změníte pořadí nebo položku skryjete", place.detail))
             button.tag = index
-            button.toolTip = tr("%@ – pravým tlačítkem změníte pořadí nebo položku skryjete", place.detail)
             button.menu = contextMenu(for: index)
-            stack.addArrangedSubview(button)
         }
-        let ftp = NSButton(title: "FTP/SFTP", image: NSImage(systemSymbolName: "network", accessibilityDescription: nil) ?? NSImage(),
-                           target: self, action: #selector(connectClicked(_:)))
-        ftp.bezelStyle = .texturedRounded
-        ftp.isBordered = false
-        ftp.imagePosition = .imageLeading
-        ftp.font = NSFont.systemFont(ofSize: 11)
-        ftp.toolTip = tr("FTP/SFTP servery – přidat, upravit, připojit (F11)")
-        stack.addArrangedSubview(ftp)
+        let commands: [(String, String, Command, String)] = [
+            ("FTP/SFTP", "network", .connect, tr("FTP/SFTP servery – přidat, upravit, připojit (F11)")),
+            (tr("Síť"), NetworkShare.symbolName, .network, tr("Síť – sdílené složky Windows: přidat, upravit, připojit (⇧F11)")),
+        ]
+        for (title, symbol, command, toolTip) in commands {
+            let button = addButton(title: title, image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil),
+                                   action: #selector(commandClicked(_:)), toolTip: toolTip)
+            button.tag = Command.allCases.firstIndex(of: command) ?? 0
+        }
+    }
+
+    /// Přidá na lištu ploché tlačítko s ikonou a malým písmem.
+    /// - Parameters:
+    ///   - title: popisek
+    ///   - image: ikona vlevo od popisku
+    ///   - action: akce tlačítka (cílem je lišta)
+    ///   - toolTip: nápověda
+    @discardableResult
+    private func addButton(title: String, image: NSImage?, action: Selector, toolTip: String) -> NSButton {
+        let button = NSButton(title: title, image: image ?? NSImage(), target: self, action: action)
+        button.bezelStyle = .texturedRounded
+        button.isBordered = false
+        button.imagePosition = .imageLeading
+        button.font = NSFont.systemFont(ofSize: 11)
+        button.toolTip = toolTip
+        stack.addArrangedSubview(button)
+        return button
     }
 
     /// Kontextové menu tlačítka: změna pořadí, skrytí, úprava nabídky disků.
@@ -334,8 +350,9 @@ final class DriveBar: NSView {
         onPlace?(places[sender.tag])
     }
 
-    @objc private func connectClicked(_ sender: Any?) {
-        onConnect?()
+    /// Tlačítko příkazu (tag = index příkazu v Command.allCases).
+    @objc private func commandClicked(_ sender: NSButton) {
+        onCommand?(Command.allCases[sender.tag])
     }
 }
 

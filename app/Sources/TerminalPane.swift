@@ -502,6 +502,8 @@ final class TerminalSession: NSView, LocalProcessTerminalViewDelegate {
 
     /// Ukončí shell (zavření okna nebo záložky); nový se už nespustí.
     func shutdown() {
+        // Druhé volání (ukončení aplikace po zavření okna) nic nedělá.
+        guard !isShutDown else { return }
         isShutDown = true
         resetShellState()
         let pid = isRunning ? terminalView.process.shellPid : 0
@@ -643,6 +645,24 @@ final class TerminalSession: NSView, LocalProcessTerminalViewDelegate {
         let sync = DispatchWorkItem { [weak self] in self?.applyWantedDirectory() }
         directorySync = sync
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.directorySyncDelay, execute: sync)
+    }
+
+    /// Je shell v adresáři na svazku s daným přípojným bodem, pošle ho jinam
+    /// (před odpojením svazku, aby ho shell neblokoval). Provede se jako běžná
+    /// změna adresáře – jen v nečinném shellu.
+    /// - Parameters:
+    ///   - mountPoint: přípojný bod odpojovaného svazku
+    ///   - directory: adresář, kam shell přejde
+    /// - Returns: byl shell na svazku
+    func leaveVolume(_ mountPoint: String, to directory: String) -> Bool {
+        // Fyzická cesta z jádra – bez realpath, které by na odpojovaném
+        // svazku šlo přes síť.
+        guard let process = terminalView.process, let current = Self.workingDirectory(of: process.shellPid),
+              isPath(current, inside: mountPoint) else { return false }
+        // Dřívější žádost o stejný adresář by se jinak přeskočila.
+        requestedDirectory = nil
+        requestDirectory(directory)
+        return true
     }
 
     /// Přepne shell do požadovaného adresáře, pokud to právě jde.
@@ -1065,6 +1085,16 @@ final class TerminalPane: NSView {
     func requestDirectory(_ directory: String) {
         panelDirectory = directory
         current.requestDirectory(directory)
+    }
+
+    /// Shelly všech záložek, které jsou na odpojovaném svazku, pošle jinam.
+    /// - Parameters:
+    ///   - mountPoint: přípojný bod odpojovaného svazku
+    ///   - directory: adresář, kam shelly přejdou
+    /// - Returns: byl na svazku některý shell
+    func leaveVolume(_ mountPoint: String, to directory: String) -> Bool {
+        // Všechny záložky (volání stojí před ||, aby se žádná nepřeskočila).
+        sessions.reduce(false) { $1.leaveVolume(mountPoint, to: directory) || $0 }
     }
 
     /// Má vybraný terminál fokus klávesnice?

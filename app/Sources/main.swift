@@ -68,11 +68,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Při ukončení se uloží adresáře panelů aktivního okna a smažou dočasné
-    /// kopie souborů rozbalených z archivů a serverů.
+    /// Při ukončení se uloží adresáře panelů aktivního okna, smažou dočasné
+    /// kopie souborů rozbalených z archivů a serverů a odpojí se sdílené
+    /// složky, které aplikace připojila.
     func applicationWillTerminate(_ notification: Notification) {
         activeController?.savePanelPaths()
         TempFiles.removeCreated()
+        NetworkMounts.unmountAllOnQuit(windowControllers)
     }
 
     // MARK: - Okna
@@ -224,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             (tr("Terminal.app v adresáři"), .terminal),
             nil,
             (tr("FTP/SFTP servery…"), .connect),
+            (tr("Síť – sdílené složky Windows…"), .network),
             (tr("Odpojit / zavřít archiv"), .disconnect),
             nil,
             (tr("Nápověda ke klávesám"), .help),

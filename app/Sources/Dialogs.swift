@@ -292,27 +292,11 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         column.resizingMask = .autoresizingMask
         column.width = 200
 
-        let addButton = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Přidat"))!,
-                                 target: self, action: #selector(addClicked(_:)))
-        removeButton.image = NSImage(systemSymbolName: "minus", accessibilityDescription: tr("Odebrat"))
-        removeButton.target = self
-        removeButton.action = #selector(removeClicked(_:))
-        duplicateButton.image = NSImage(systemSymbolName: "plus.square.on.square", accessibilityDescription: tr("Duplikovat"))
-        duplicateButton.target = self
-        duplicateButton.action = #selector(duplicateClicked(_:))
-        // Větší tlačítka pod seznamem se zřetelnějšími symboly.
-        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        for button in [addButton, removeButton, duplicateButton] {
-            button.bezelStyle = .smallSquare
-            button.image = button.image?.withSymbolConfiguration(symbolConfig)
-            button.widthAnchor.constraint(equalToConstant: 36).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        }
-        addButton.toolTip = tr("Přidat server")
-        removeButton.toolTip = tr("Odebrat vybraný server")
-        duplicateButton.toolTip = tr("Duplikovat vybraný server (kopie se všemi nastaveními)")
-        let listButtons = NSStackView(views: [addButton, removeButton, duplicateButton])
-        listButtons.spacing = 0
+        let listButtons = ConnectWindowController.listButtons(
+            target: self, add: #selector(addClicked(_:)), remove: removeButton, removeAction: #selector(removeClicked(_:)),
+            duplicate: duplicateButton, duplicateAction: #selector(duplicateClicked(_:)),
+            toolTips: (tr("Přidat server"), tr("Odebrat vybraný server"),
+                       tr("Duplikovat vybraný server (kopie se všemi nastaveními)")))
 
         let closeButton = NSButton(title: tr("Zavřít"), target: self, action: #selector(closeClicked(_:)))
         closeButton.keyEquivalent = "\u{1b}"
@@ -359,17 +343,25 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         servers.count
     }
 
-    /// Řádek seznamu: název tučně, pod ním adresa šedě. Každý řádek je
-    /// samostatný jednořádkový popisek, aby se dlouhá adresa nezalomila
-    /// do třetího řádku mimo buňku, ale zkrátila se (celá je v tooltipu).
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         // Upravovaný server se kreslí z formuláře (název se mění při psaní).
         let server = row == editingIndex ? readForm(into: servers[row]) : servers[row]
-        let nameLabel = NSTextField(labelWithString: server.displayName)
+        return ConnectWindowController.listCell(title: server.displayName, detail: server.urlString)
+    }
+
+    /// Řádek seznamu uložených připojení (sdílí i dialog Síť): název tučně,
+    /// pod ním adresa šedě. Každý řádek je samostatný jednořádkový popisek,
+    /// aby se dlouhá adresa nezalomila do třetího řádku mimo buňku, ale
+    /// zkrátila se (celá je v tooltipu).
+    /// - Parameters:
+    ///   - title: název připojení
+    ///   - detail: adresa připojení
+    static func listCell(title: String, detail: String) -> NSView {
+        let nameLabel = NSTextField(labelWithString: title)
         nameLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         nameLabel.lineBreakMode = .byTruncatingTail
         // Adresa se zkracuje uprostřed – začátek (protokol, uživatel) i konec (port) zůstanou vidět.
-        let urlLabel = NSTextField(labelWithString: server.urlString)
+        let urlLabel = NSTextField(labelWithString: detail)
         urlLabel.font = NSFont.systemFont(ofSize: 11)
         urlLabel.textColor = .secondaryLabelColor
         urlLabel.lineBreakMode = .byTruncatingMiddle
@@ -378,7 +370,7 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         lines.alignment = .leading
         lines.spacing = 0
         let cell = NSTableCellView()
-        cell.toolTip = server.displayName + "\n" + server.urlString
+        cell.toolTip = title + "\n" + detail
         lines.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(lines)
         // Popisky se smí zúžit pod svou přirozenou šířku (jinak by se nezkracovaly).
@@ -391,6 +383,40 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
             lines.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
+    }
+
+    /// Tlačítka +/−/duplikovat pod seznamem uložených připojení (sdílí i dialog
+    /// Síť): větší tlačítka se zřetelnějšími symboly, těsně vedle sebe.
+    /// - Parameters:
+    ///   - target: cíl akcí tlačítek
+    ///   - add: akce tlačítka + (tlačítko se vytvoří)
+    ///   - remove: tlačítko − (dialog ho povoluje podle výběru)
+    ///   - duplicate: tlačítko duplikovat (dialog ho povoluje podle výběru)
+    ///   - toolTips: popisky tlačítek přidat / odebrat / duplikovat
+    static func listButtons(target: AnyObject, add: Selector, remove: NSButton, removeAction: Selector,
+                            duplicate: NSButton, duplicateAction: Selector,
+                            toolTips: (add: String, remove: String, duplicate: String)) -> NSStackView {
+        let addButton = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Přidat"))!,
+                                 target: target, action: add)
+        remove.image = NSImage(systemSymbolName: "minus", accessibilityDescription: tr("Odebrat"))
+        remove.target = target
+        remove.action = removeAction
+        duplicate.image = NSImage(systemSymbolName: "plus.square.on.square", accessibilityDescription: tr("Duplikovat"))
+        duplicate.target = target
+        duplicate.action = duplicateAction
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        for button in [addButton, remove, duplicate] {
+            button.bezelStyle = .smallSquare
+            button.image = button.image?.withSymbolConfiguration(symbolConfig)
+            button.widthAnchor.constraint(equalToConstant: 36).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        }
+        addButton.toolTip = toolTips.add
+        remove.toolTip = toolTips.remove
+        duplicate.toolTip = toolTips.duplicate
+        let stack = NSStackView(views: [addButton, remove, duplicate])
+        stack.spacing = 0
+        return stack
     }
 
     /// Přepnutí serveru: uložit rozpracovaný formulář a načíst vybraný server.
@@ -439,7 +465,7 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         authPopup.selectItem(at: server.auth.rawValue)
         keyField.stringValue = server.keyPath
         saveSecretCheckbox.state = server.savePassword ? .on : .off
-        loadedSecret = server.savePassword ? (ServerKeychain.secret(for: server.id) ?? "") : ""
+        loadedSecret = server.savePassword ? (ServerKeychain.ftp.secret(for: server.id) ?? "") : ""
         passField.stringValue = server.effectiveAuth == .password ? loadedSecret : ""
         passphraseField.stringValue = server.effectiveAuth == .keyFile ? loadedSecret : ""
         // Bez vybraného serveru je formulář neaktivní.
@@ -485,22 +511,8 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
             servers[index] = server
             ServerStore.save(servers)
         }
-        if server.savePassword && server.effectiveAuth != .agent {
-            let secret = formSecret
-            if secret != loadedSecret {
-                if secret.isEmpty {
-                    ServerKeychain.removeSecret(for: server.id)
-                } else {
-                    ServerKeychain.setSecret(secret, for: server.id)
-                }
-                loadedSecret = secret
-            }
-            hadStoredSecret = true
-        } else if hadStoredSecret {
-            ServerKeychain.removeSecret(for: server.id)
-            loadedSecret = ""
-            hadStoredSecret = false
-        }
+        ServerKeychain.ftp.sync(formSecret, save: server.savePassword && server.effectiveAuth != .agent, for: server.id,
+                                loaded: &loadedSecret, hadStored: &hadStoredSecret)
     }
 
     /// Zvolený způsob ověření podle formuláře (FTP vždy heslo).
@@ -608,8 +620,8 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
         var copy = original
         copy.id = UUID()
         copy.name = tr("%@ (kopie)", original.displayName)
-        if original.savePassword, let secret = ServerKeychain.secret(for: original.id) {
-            ServerKeychain.setSecret(secret, for: copy.id)
+        if original.savePassword {
+            ServerKeychain.ftp.copySecret(from: original.id, to: copy.id)
         }
         servers.insert(copy, at: index + 1)
         ServerStore.save(servers)
@@ -627,7 +639,7 @@ final class ConnectWindowController: NSWindowController, NSTableViewDataSource, 
                                          message: tr("Server zmizí ze seznamu i z nabídky disků; uložené heslo se smaže z Klíčenky."),
                                          buttons: [tr("Odebrat")], showsCancel: true, over: window)
         guard response == 0 else { return }
-        ServerKeychain.removeSecret(for: server.id)
+        ServerKeychain.ftp.removeSecret(for: server.id)
         servers.remove(at: index)
         ServerStore.save(servers)
         // Upravovaný server už neexistuje – nic se z formuláře neukládá.
@@ -981,7 +993,7 @@ final class PackOptionsView: NSView {
 /// Nabídka disků (⌥F1 / ⌥F2, tlačítko disku na řádku adresáře) ve stylu
 /// Change Drive menu Salamandera. Vlastní okno místo NSMenu kvůli ovládání:
 /// ↑/↓ cyklí (z poslední položky na první a obráceně), Home/End, PgUp/PgDn,
-/// číslice 1–9 vyberou položku přímo, Enter potvrdí, Escape / klik mimo zavře.
+/// klávesy 1–9 a dál A, B, C… vyberou položku přímo, Enter potvrdí, Escape / klik mimo zavře.
 final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     /// Položka nabídky: název, cesta/popis, ikona.
     struct Entry {
@@ -1118,9 +1130,9 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
         case KeyCode.escape:
             cancel()
         default:
-            // Číslice 1–9 vyberou položku přímo (jako písmena disků ve Windows).
-            if let digit = DriveChooser.digitIndex(event), digit < count {
-                choose(digit)
+            // Klávesy 1–9 a A, B, C… vyberou položku přímo (jako písmena disků ve Windows).
+            if let index = DriveChooser.keyIndex(event), index < count {
+                choose(index)
                 return true
             }
             return false
@@ -1133,10 +1145,18 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
         movableGroups.contains { $0.contains(index) && $0.contains(target) }
     }
 
-    /// Index položky (0–8) podle stisknuté číslice 1–9; nil = jiná klávesa.
-    static func digitIndex(_ event: NSEvent) -> Int? {
-        guard let value = KeyCode.digitValue(event), value >= 1 else { return nil }
-        return value - 1
+    /// Klávesy položek v pořadí řádků: číslice 1–9, pak písmena A–Z.
+    static let rowKeys = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".map(String.init)
+
+    /// Index položky podle stisknuté klávesy: 1–9 → 0–8, A–Z → 9–34
+    /// (písmeno bez ⌘, ⌃ a ⌥ – ty patří jiným příkazům); nil = jiná klávesa.
+    static func keyIndex(_ event: NSEvent) -> Int? {
+        if let value = KeyCode.digitValue(event) {
+            return value >= 1 ? value - 1 : nil
+        }
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              let key = event.charactersIgnoringModifiers?.uppercased(), key.count == 1 else { return nil }
+        return rowKeys.firstIndex(of: key)
     }
 
     /// Přesune položku o krok nahoru/dolů (jen v rámci její skupiny).
@@ -1197,16 +1217,25 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
     /// Šířka dvojice šipek pro změnu pořadí vpravo v řádku.
     static let arrowsWidth: CGFloat = 40
 
-    /// Text řádku: číslo položky (1–9) jako zkratka, název a šedě cesta.
+    /// Písmo klávesy položky.
+    private static let keyFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+    /// Sloupec klávesy: názvy všech řádků začínají na stejné tabulátorové
+    /// zarážce (nejširší klávesa „W“ + mezera), i řádky bez klávesy.
+    private static let keyColumnWidth = ceil(NSAttributedString(string: "W", attributes: [.font: keyFont]).size().width) + 8
+
+    /// Text řádku: klávesa položky (1–9, A–Z), tabulátor, název a šedě cesta.
+    /// - Parameters:
+    ///   - entry: položka
+    ///   - row: řádek (od 0)
     static func attributedTitle(_ entry: Entry, row: Int) -> NSAttributedString {
-        let number = row < 9 ? "\(row + 1)  " : "   "
-        let text = NSMutableAttributedString(string: number, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)])
+        let key = row < rowKeys.count ? rowKeys[row] : ""
+        let text = NSMutableAttributedString(string: key + "\t", attributes: [.font: keyFont])
         text.append(NSAttributedString(string: entry.title, attributes: [.font: NSFont.systemFont(ofSize: 13)]))
         if !entry.detail.isEmpty {
             text.append(NSAttributedString(string: "   " + entry.detail,
                                            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
         }
-        return text.truncatingMiddle()
+        return text.truncatingMiddle(tabStops: [NSTextTab(textAlignment: .left, location: keyColumnWidth)])
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -1272,9 +1301,13 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
 extension NSAttributedString {
     /// Kopie s odstavcovým stylem „zkrátit uprostřed“ – u textu s atributy
     /// rozhoduje o zalomení/zkrácení styl v textu, ne lineBreakMode políčka.
-    func truncatingMiddle() -> NSAttributedString {
+    /// - Parameter tabStops: tabulátorové zarážky (např. sloupec klávesy v nabídce disků)
+    func truncatingMiddle(tabStops: [NSTextTab] = []) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingMiddle
+        if !tabStops.isEmpty {
+            style.tabStops = tabStops
+        }
         let result = NSMutableAttributedString(attributedString: self)
         result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: result.length))
         return result

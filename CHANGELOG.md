@@ -1,5 +1,10 @@
 # Historie změn
 
+## Připravovaná verze
+
+- Síť Windows (⇧F11, nabídka disků › Síť…): uložené sdílené složky SMB s heslem v Klíčence, připojení do /Volumes jako ve Finderu, položky v nabídce disků i v Upravit nabídku disků; F12 síťový svazek odpojí (používaný po dotazu násilím), při ukončení aplikace se připojené složky odpojí.
+- Nabídka disků: za devátou položkou pokračují klávesy A, B, C… a názvy všech řádků jsou zarovnané pod sebou.
+
 ## 0.1.0 – 2026-11-30
 
 - První číslovaná verze: číslo verze a sestavení v okně O aplikaci a tato historie změn (O aplikaci › Historie změn).

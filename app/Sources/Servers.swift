@@ -122,25 +122,32 @@ enum ServerStore {
     }
 }
 
-/// Hesla serverů v Klíčence (generic password, služba „MicroCommander FTP/SFTP“,
-/// účet = UUID serveru).
-enum ServerKeychain {
-    private static let service = "MicroCommander FTP/SFTP"
+/// Hesla uložených připojení v Klíčence (generic password, účet = UUID profilu).
+/// Každý druh připojení má vlastní službu, aby byly položky v Klíčence
+/// srozumitelně pojmenované.
+struct ServerKeychain {
+    /// Služba (a popisek) položek v Klíčence.
+    let service: String
+
+    /// Hesla FTP/SFTP serverů.
+    static let ftp = ServerKeychain(service: "MicroCommander FTP/SFTP")
+    /// Hesla sdílených složek sítě Windows (SMB).
+    static let network = ServerKeychain(service: "MicroCommander SMB")
 
     /// Automatický běh (self-test, kontrola kláves) Klíčenku nepoužívá: pracuje
     /// s uloženými servery uživatele a dotaz macOS na přístup ke Klíčence by
     /// test zablokoval (nově sestavená aplikace ho ještě nemá povolený).
-    private static var isDisabled: Bool { AppDelegate.isAutomatedRun }
+    private var isDisabled: Bool { AppDelegate.isAutomatedRun }
 
-    // Společná část dotazu pro jeden server.
-    private static func baseQuery(_ id: UUID) -> [String: Any] {
+    // Společná část dotazu pro jeden profil.
+    private func baseQuery(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: id.uuidString]
     }
 
-    /// Uložené heslo serveru (nil = žádné).
-    static func secret(for id: UUID) -> String? {
+    /// Uložené heslo profilu (nil = žádné).
+    func secret(for id: UUID) -> String? {
         guard !isDisabled else { return nil }
         var query = baseQuery(id)
         query[kSecReturnData as String] = true
@@ -151,8 +158,8 @@ enum ServerKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Uloží (přepíše) heslo serveru: aktualizace existující položky, jinak nová.
-    static func setSecret(_ secret: String, for id: UUID) {
+    /// Uloží (přepíše) heslo profilu: aktualizace existující položky, jinak nová.
+    func setSecret(_ secret: String, for id: UUID) {
         guard !isDisabled else { return }
         let data = Data(secret.utf8)
         let status = SecItemUpdate(baseQuery(id) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -163,10 +170,43 @@ enum ServerKeychain {
         SecItemAdd(query as CFDictionary, nil)
     }
 
-    /// Smaže heslo serveru (neexistující položka nevadí).
-    static func removeSecret(for id: UUID) {
+    /// Smaže heslo profilu (neexistující položka nevadí).
+    func removeSecret(for id: UUID) {
         guard !isDisabled else { return }
         SecItemDelete(baseQuery(id) as CFDictionary)
+    }
+
+    /// Zkopíruje uložené heslo na jiný profil (duplikát); bez hesla nic.
+    func copySecret(from source: UUID, to target: UUID) {
+        if let secret = secret(for: source) {
+            setSecret(secret, for: target)
+        }
+    }
+
+    /// Uloží heslo z formuláře dialogu: při zapnutém ukládání ho zapíše jen při
+    /// změně (prázdné smaže), při vypnutém smaže dříve uložené.
+    /// - Parameters:
+    ///   - secret: heslo z formuláře
+    ///   - save: má se heslo ukládat
+    ///   - id: profil
+    ///   - loaded: heslo naposledy načtené z Klíčenky / zapsané (aktualizuje se)
+    ///   - hadStored: měl profil uložené heslo (aktualizuje se)
+    func sync(_ secret: String, save: Bool, for id: UUID, loaded: inout String, hadStored: inout Bool) {
+        if save {
+            if secret != loaded {
+                if secret.isEmpty {
+                    removeSecret(for: id)
+                } else {
+                    setSecret(secret, for: id)
+                }
+                loaded = secret
+            }
+            hadStored = true
+        } else if hadStored {
+            removeSecret(for: id)
+            loaded = ""
+            hadStored = false
+        }
     }
 }
 
@@ -177,7 +217,7 @@ extension MainWindowController {
         // Klíčenka se čte jen tehdy, když je heslo potřeba (agent, anonymní FTP ne).
         var secret = ""
         if server.needsSecret {
-            secret = server.savePassword ? (ServerKeychain.secret(for: server.id) ?? "") : ""
+            secret = server.savePassword ? (ServerKeychain.ftp.secret(for: server.id) ?? "") : ""
             if secret.isEmpty {
                 guard let entered = askSecret(for: server) else { return }
                 secret = entered

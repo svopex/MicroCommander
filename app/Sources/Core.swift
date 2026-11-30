@@ -53,6 +53,14 @@ func joinPath(_ dir: String, _ name: String) -> String {
     return dir.hasSuffix("/") ? dir + name : dir + "/" + name
 }
 
+/// Je cesta adresářem `directory` nebo leží uvnitř něj?
+/// - Parameters:
+///   - path: zkoumaná cesta
+///   - directory: adresář (bez koncového lomítka; kořen "/" obsahuje vše)
+func isPath(_ path: String, inside directory: String) -> Bool {
+    directory == "/" || path == directory || path.hasPrefix(directory + "/")
+}
+
 /// Nadřazený adresář cesty (kořen zůstává "/").
 func parentPath(_ path: String) -> String {
     let parent = (path as NSString).deletingLastPathComponent

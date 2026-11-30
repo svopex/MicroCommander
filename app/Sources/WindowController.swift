@@ -91,6 +91,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             (.viewMenu, "square.grid.2x2", tr("Režim zobrazení panelu (⌥1–⌥6)")),
             nil,
             (.connect, "network", tr("FTP/SFTP servery (F11)")),
+            (.network, NetworkShare.symbolName, tr("Síť – sdílené složky Windows (⇧F11)")),
             (.disconnect, "eject", tr("Odpojit / zavřít archiv (F12)")),
             (.terminal, "terminal", tr("Terminal.app v adresáři (F9)")),
             nil,
@@ -333,7 +334,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             self.open(place, in: self.activePanel)
         }
         driveBar.onEditPlaces = { [weak self] in self?.perform(.editPlaces) }
-        driveBar.onConnect = { [weak self] in self?.perform(.connect) }
+        driveBar.onCommand = { [weak self] in self?.perform($0) }
         // Terminál: nový shell startuje v adresáři aktivního panelu, „cd“
         // v shellu přesune aktivní panel a po doběhnutí příkazu se panely obnoví.
         terminalPane.startDirectory = { [weak self] in self?.activePanel.nearestLocalPath }
@@ -837,6 +838,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
     enum DriveChoice {
         case place(Place)
         case manageServers
+        case manageNetwork
         case editPlaces
 
         /// Místo (nil u pevných položek na konci nabídky).
@@ -846,8 +848,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         }
     }
 
-    /// Položky nabídky disků: zobrazená místa (disky, vlastní adresáře, servery)
-    /// ve společném pořadí, na konci správa serverů a úprava nabídky. Sdílí
+    /// Položky nabídky disků: zobrazená místa (disky, vlastní adresáře, servery,
+    /// sdílené složky) ve společném pořadí, na konci správa serverů, síť
+    /// a úprava nabídky. Sdílí
     /// nabídka i self-test.
     static func driveChooserItems() -> [(entry: DriveChooser.Entry, choice: DriveChoice)] {
         // Cestu ukážeme jen tam, kde se liší od názvu (kořen „/“ by byl dvakrát).
@@ -860,17 +863,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             return (entry: DriveChooser.Entry(title: place.title, detail: detail, icon: place.icon),
                     choice: DriveChoice.place(place))
         }
-        items.append((entry: DriveChooser.Entry(title: tr("FTP/SFTP servery…"), detail: "",
-                                                icon: NSImage(systemSymbolName: "network", accessibilityDescription: nil)),
-                      choice: .manageServers))
-        items.append((entry: DriveChooser.Entry(title: tr("Upravit nabídku disků…"), detail: "",
-                                                icon: NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)),
-                      choice: .editPlaces))
+        // Pevné položky na konci: název, symbol, akce.
+        let fixed: [(String, String, DriveChoice)] = [
+            (tr("FTP/SFTP servery…"), "network", .manageServers),
+            (tr("Síť…"), NetworkShare.symbolName, .manageNetwork),
+            (tr("Upravit nabídku disků…"), "slider.horizontal.3", .editPlaces),
+        ]
+        for (title, symbol, choice) in fixed {
+            items.append((entry: DriveChooser.Entry(title: title, detail: "",
+                                                    icon: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)),
+                          choice: choice))
+        }
         return items
     }
 
     /// Přesouvatelné položky nabídky: všechna místa (bez omezení mezi typy),
-    /// pevné zůstávají jen dvě položky na konci.
+    /// pevné zůstávají jen položky na konci (servery, síť, úprava nabídky).
     static func driveChooserGroups(_ items: [(entry: DriveChooser.Entry, choice: DriveChoice)]) -> [Range<Int>] {
         [0..<items.compactMap(\.choice.place).count]
     }
@@ -905,6 +913,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             switch items[index].choice {
             case .place(let place): self.open(place, in: panel)
             case .manageServers: ConnectWindowController.show(parent: self, panel: panel)
+            case .manageNetwork: NetworkWindowController.show(parent: self, panel: panel)
             case .editPlaces: PlacesWindowController.show(parent: self)
             }
         }
@@ -917,11 +926,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         }
     }
 
-    /// Otevře místo v panelu: disk/adresář jako cestu, server připojí.
+    /// Otevře místo v panelu: disk/adresář jako cestu, server a sdílenou složku připojí.
     func open(_ place: Place, in panel: PanelController) {
         switch place.kind {
         case .drive, .folder: openDrive(place.detail, in: panel)
         case .server(let server): connect(server: server, in: panel)
+        case .network(let share, mountPath: let mountPath?): open(share: share, mountedAt: mountPath, in: panel)
+        case .network(let share, mountPath: nil): connect(share: share, in: panel)
         }
     }
 
@@ -1033,7 +1044,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
     }
 
     /// Otevře lokální svazek v panelu (na lokálním disku jen změní cestu).
-    private func openDrive(_ path: String, in panel: PanelController?) {
+    func openDrive(_ path: String, in panel: PanelController?) {
         guard let panel else { return }
         if panel.location.vfs === Vfs.localDisk {
             panel.changePath(path)
@@ -1234,8 +1245,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         case .newWindow: AppDelegate.shared?.openNewWindow(from: self)
         case .quit: NSApp.terminate(nil)
         case .connect: ConnectWindowController.show(parent: self)
+        case .network: NetworkWindowController.show(parent: self)
         case .editPlaces: PlacesWindowController.show(parent: self)
-        case .disconnect: panel.closeNested()
+        // Odpojit: zavře archiv / FTP/SFTP, na lokálním disku odpojí síťový svazek.
+        case .disconnect:
+            if !panel.closeNested() {
+                disconnectNetworkVolume(in: panel)
+            }
         case .sortName: panel.setSort(.name)
         case .sortExt: panel.setSort(.ext)
         case .sortTime: panel.setSort(.time)
@@ -2225,7 +2241,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             + "⌘⇧. (⌃⇧.) – převzít adresář z druhého panelu (přepne se aktivní panel).\n"
             + "\n"
             + "F2 přejmenovat, F3 zobrazit, F4 upravit, F5 kopírovat, F6 přesunout,\n"
-            + "F7 nový adresář, F8 do koše (⇧F8 / ⌘F8 trvale), F9 Terminal.app, F10 ukončit, F11 FTP/SFTP, F12 odpojit.\n"
+            + "F7 nový adresář, F8 do koše (⇧F8 / ⌘F8 trvale), F9 Terminal.app, F10 ukončit, F11 FTP/SFTP, ⇧F11 síť Windows, F12 odpojit.\n"
             + "⇧F3 zobrazit ve Finderu, ⇧F4 nový soubor, ⇧F7 změnit adresář, ⌘F2 / ⌃F2 atributy, ⌥↩ / ⌘I vlastnosti, ⌃P oprávnění, ⌃F3–F6 řazení, ⌃F9 obnovit, ⌃F10 porovnat,\n"
             + "⌥F1/⌥F2 disk vlevo/vpravo (v nabídce ⌥↑/⌥↓ mění pořadí disků), ⌘F1 / ⌃F1 informace o jednotce,\n"
             + "⌥F5 zabalit, ⌥F6 rozbalit, ⌥F7 hledat, ⌥F10 velikost.\n"
