@@ -110,9 +110,12 @@ enum AboutInfo {
     /// tlačítko Kopírovat informace dá text do schránky, tlačítka s odkazy
     /// otevřou web projektu, zdrojový kód a hlášení chyb na GitHubu, web autora
     /// a poštovního klienta s kontaktním e-mailem (adresa se v okně nezobrazuje).
+    /// Tlačítko Historie změn otevře historii verzí nad oknem, které zůstane
+    /// otevřené (po zavření historie se pokračuje v O aplikaci).
     static func show() {
         let text = self.text
         let copyButton = 1
+        let changelogButton = 2
         let links = [
             DialogLink(title: tr("Webová stránka"), symbol: "globe", url: websiteURL),
             DialogLink(title: tr("Zdrojový kód na GitHubu"), symbol: "chevron.left.forwardslash.chevron.right", url: sourceURL),
@@ -120,8 +123,17 @@ enum AboutInfo {
             DialogLink(title: tr("Web autora"), symbol: "person.crop.circle", url: authorURL),
             DialogLink(title: tr("Poslat e-mail"), symbol: "envelope", url: contactURL),
         ]
-        if PromptDialog.show(title: "MicroCommander", message: text, icon: NSApp.applicationIconImage,
-                             buttons: ["OK", tr("Kopírovat informace")], links: links, over: nil) == copyButton {
+        let dialog = PromptDialog(title: "MicroCommander", showsHeading: true, message: text,
+                                  icon: NSApp.applicationIconImage,
+                                  buttons: ["OK", tr("Kopírovat informace"), tr("Historie změn")],
+                                  showsCancel: false, links: links)
+        // Historie změn se otevře nad oknem O aplikaci, které zůstane otevřené.
+        dialog.shouldFinish = { index in
+            guard index == changelogButton else { return true }
+            ChangelogWindowController.show()
+            return false
+        }
+        if dialog.run(over: nil) == copyButton {
             copyTextToPasteboard("MicroCommander\n" + text)
         }
     }

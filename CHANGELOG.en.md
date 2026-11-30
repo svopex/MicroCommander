@@ -1,0 +1,65 @@
+# Changelog
+
+## 0.1.0 – 2026-11-30
+
+- First numbered version: version and build number in the About window and this changelog (About › Changelog).
+- The drive menu highlights the row under the mouse.
+- FTP/SFTP servers dialog: wider list, bigger +/−/duplicate buttons, no empty space on the right; a long server address is shortened in the middle and shown in full in a tooltip.
+
+## Development before versioning
+
+### 2026-11-26
+
+- F5/F6 with a “directory/new-name” target for a single item copies or moves it under the new name instead of creating a directory.
+
+### 2026-11-24
+
+- Pack to ZIP (⌥F5): own keyboard-friendly dialog instead of the system save dialog, move into archive, submit with Enter from the password fields.
+- System dialogs (open, save) use the same language as the application.
+
+### 2026-11-22
+
+- Brief mode: each column is as wide as its longest name, names are no longer truncated.
+
+### 2026-11-20
+
+- English in the application and on the website, with a language choice in Settings.
+- About: author, e-mail contact and a Report a bug on GitHub button.
+- Website: theme switcher, a section for Salamander users and FAQ.
+
+### 2026-11-19
+
+- Project website (GitHub Pages); the About window links to the website and source code.
+
+### 2026-11-18
+
+- The directory line shows available space including purgeable space, with space free right now in parentheses.
+
+### 2026-11-17
+
+- Toolbar icon for the full-window terminal (⌘F12); ⌘F12 returns focus to the panels.
+- ⌃[ / ⌃] hand focus to the terminal, ⌃↩ always inserts the full path.
+- Drag and drop into a subdirectory, also within the same panel.
+
+### 2026-11-16
+
+- The terminal switches to full window after sending a command and after clicking a tab; mouse selection is copied to the clipboard.
+- Own Permissions dialog (⌃P) including the execute bit, Duplicate command (⌘D) and more detailed progress dialogs.
+
+### 2026-11-14
+
+- Built-in terminal (SwiftTerm) instead of the command line, terminal tabs (⌘T) and multiple main windows (⌘N).
+- File clipboard (⌘C / ⌘X / ⌘V) and drag and drop between panels and from other applications following macOS conventions.
+- Automatic panel refresh after the directory changes from outside.
+- Show in Finder (⇧F3); Occupied Space shows directory sizes progressively.
+- All messages and prompts in the application's own style; a more detailed About window.
+- Fixed panel and terminal keys can be changed in Settings › Keyboard.
+
+### 2026-11-13
+
+- First version: dual-pane file manager with a Rust core (local disk, ZIP/TAR/TAR.GZ, FTP, SFTP) and a Swift/AppKit UI.
+- FTP/SFTP server management and a drive menu with custom folders, free ordering and ⌘0–⌘9 shortcuts.
+- Find Files and Folders window (⌃F) with search in file contents and in archives.
+- Settings in the style of Salamander's Configuration: keyboard shortcuts, color schemes, saving to a file.
+- Change Attributes (⌘F2), Drive Information (⌘F1), Properties (⌥↩), in-place rename, delete to Trash (F8) and permanently (⇧F8).
+- Dragging files from the panel to other applications and the application icon.

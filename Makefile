@@ -122,6 +122,8 @@ app: release $(SWIFTTERM_LIB)
 		-o $(BIN)
 	# Metadata bundle a ikona.
 	cp $(APP)/Info.plist $(APPDIR)/Contents/Info.plist
+	# Číslo sestavení = počet commitů (stále roste); mimo git repozitář zůstane hodnota z Info.plist.
+	-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $$(git -C $(ROOT) rev-list --count HEAD 2>/dev/null)" $(APPDIR)/Contents/Info.plist
 	# Commit a datum sestavení pro okno O aplikaci (mimo git repozitář se commit vynechá).
 	-/usr/libexec/PlistBuddy -c "Add :MCBuildCommit string $$(git -C $(ROOT) describe --always --dirty 2>/dev/null)" $(APPDIR)/Contents/Info.plist
 	/usr/libexec/PlistBuddy -c "Add :MCBuildDate string $$(date '+%Y-%m-%d %H:%M')" $(APPDIR)/Contents/Info.plist
@@ -131,6 +133,8 @@ app: release $(SWIFTTERM_LIB)
 	# aby v balíčku nezůstal odstraněný slovník.
 	rm -rf $(APPDIR)/Contents/Resources/Locales
 	cp -R $(APP)/Locales $(APPDIR)/Contents/Resources/Locales
+	# Historie změn (česky a anglicky) pro okno O aplikaci › Historie změn.
+	cp $(ROOT)/CHANGELOG.md $(ROOT)/CHANGELOG.en.md $(APPDIR)/Contents/Resources/
 	# Licence staticky přilinkované knihovny SwiftTerm (MIT) jde s aplikací.
 	cp $(SWIFTTERM_SRC)/LICENSE $(APPDIR)/Contents/Resources/SwiftTerm-LICENSE.txt
 	# Podpis stálou identitou (nejdřív knihovna, pak bundle), pokud je certifikát v klíčence.

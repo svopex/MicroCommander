@@ -19,7 +19,7 @@ Key facts:
 
 ## Source code
 
-- [GitHub repository svopex/MicroCommander](https://github.com/svopex/MicroCommander): source code, issues and the full README with all keyboard shortcuts and limitations
+- [GitHub repository svopex/MicroCommander](https://github.com/svopex/MicroCommander): source code, issues, the README (overview, keyboard shortcuts, limitations) and the changelog (CHANGELOG.en.md)
 - [Open Salamander](https://github.com/OpenSalamander/salamander): the open-source Windows file manager MicroCommander is based on
 
 ## Author

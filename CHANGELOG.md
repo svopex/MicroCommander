@@ -1,0 +1,65 @@
+# Historie změn
+
+## 0.1.0 – 2026-11-30
+
+- První číslovaná verze: číslo verze a sestavení v okně O aplikaci a tato historie změn (O aplikaci › Historie změn).
+- Nabídka disků označuje řádek pod myší.
+- Dialog FTP/SFTP serverů: širší seznam, větší tlačítka +/−/duplikovat, bez prázdného místa vpravo; dlouhá adresa serveru se zkracuje uprostřed a celá je v tooltipu.
+
+## Vývoj před zavedením verzí
+
+### 2026-11-26
+
+- F5/F6 s cílem „adresář/nové-jméno“ u jedné položky kopíruje či přesouvá pod novým jménem místo vytvoření adresáře.
+
+### 2026-11-24
+
+- Zabalit do ZIP (⌥F5): vlastní dialog ovladatelný z klávesnice místo systémového dialogu uložení, přesun do archivu, odeslání Enterem z polí hesla.
+- Systémové dialogy (otevření, uložení) mají stejný jazyk jako aplikace.
+
+### 2026-11-22
+
+- Stručný režim: každý sloupec je široký podle nejdelšího jména v něm, jména se nezkracují.
+
+### 2026-11-20
+
+- Angličtina v aplikaci i na webu s volbou jazyka v Nastavení.
+- O aplikaci: autor, kontakt e-mailem a tlačítko Nahlásit chybu na GitHubu.
+- Web: přepínač motivu, sekce pro uživatele Salamanderu a časté otázky.
+
+### 2026-11-19
+
+- Webová stránka projektu (GitHub Pages); okno O aplikaci odkazuje na web a zdrojový kód.
+
+### 2026-11-18
+
+- Řádek adresáře ukazuje místo k dispozici včetně uvolnitelného a v závorce místo volné hned.
+
+### 2026-11-17
+
+- Ikona na nástrojové liště pro terminál na celé okno (⌘F12); ⌘F12 vrací fokus panelům.
+- ⌃[ / ⌃] předávají fokus terminálu, ⌃↩ vkládá vždy celou cestu.
+- Přetažení myší do podadresáře, i v témže panelu.
+
+### 2026-11-16
+
+- Terminál se přepne na celé okno po odeslání příkazu a po kliku na záložku; výběr myší se kopíruje do schránky.
+- Vlastní dialog Oprávnění (⌃P) s právem spouštění, příkaz Duplikovat (⌘D) a podrobnější dialogy průběhu.
+
+### 2026-11-14
+
+- Vestavěný terminál (SwiftTerm) místo příkazové řádky, záložky terminálu (⌘T) a více hlavních oken (⌘N).
+- Schránka souborů (⌘C / ⌘X / ⌘V) a přetahování mezi panely i z jiných aplikací podle zvyklostí macOS.
+- Automatické obnovení panelu po změně adresáře zvenku.
+- Zobrazit ve Finderu (⇧F3); Obsazené místo ukazuje postupně velikosti adresářů.
+- Všechna hlášení a dotazy ve vlastním stylu aplikace; podrobnější okno O aplikaci.
+- Pevné klávesy panelu a terminálu lze měnit v Nastavení › Klávesnice.
+
+### 2026-11-13
+
+- První verze: dvoupanelový správce souborů s jádrem v Rustu (lokální disk, ZIP/TAR/TAR.GZ, FTP, SFTP) a UI ve Swift/AppKit.
+- Správa FTP/SFTP serverů a nabídka disků s vlastními adresáři, volným pořadím a zkratkami ⌘0–⌘9.
+- Okno Vyhledat soubory a adresáře (⌃F) s hledáním v obsahu souborů a v archivech.
+- Nastavení ve stylu Konfigurace Salamandera: klávesové zkratky, barevná schémata, uložení do souboru.
+- Změnit atributy (⌘F2), Informace o jednotce (⌘F1), Vlastnosti (⌥↩), přejmenování přímo v panelu, mazání do koše (F8) i trvalé (⇧F8).
+- Přetažení souborů z panelu do jiných aplikací a ikona aplikace.
