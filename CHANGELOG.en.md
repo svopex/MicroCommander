@@ -1,5 +1,9 @@
 # Changelog
 
+## Upcoming version
+
+- Drive menu: a volume whose root is the target of a symbolic link in the home folder (e.g. ~/DataDisk → /Volumes/DataDisk) opens via the link path – “..” then leads to the home folder; the link path is shown in the menu and in Edit Drive Menu.
+
 ## 0.4.0 – 2026-12-04
 
 - F3 viewer: text search – F7 or ⌘F opens the find bar, ⌘G / ⇧⌘G jumps to the next / previous match, Escape closes the bar.

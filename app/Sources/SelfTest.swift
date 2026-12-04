@@ -1508,6 +1508,20 @@ final class UIKeyCheck {
         let natural = ["a", "b", "c"].map { Place(key: $0, kind: .folder, title: $0, detail: "/" + $0, icon: nil) }
         let ordered = PlaceStore.ordered(natural, saved: ["c", "x", "a"]).map(\.key)
         self.check(ordered == ["c", "a", "b"], "nabídka disků: uložené pořadí, nové místo na konec (\(ordered))")
+        // Odkazy na svazky: jen symbolické odkazy první úrovně, cíl rozbalený,
+        // při dvou odkazech na stejný cíl abecedně první.
+        let aliasDir = (NSTemporaryDirectory() as NSString).appendingPathComponent("sal-aliases-\(getpid())")
+        let aliasTarget = (aliasDir as NSString).appendingPathComponent("svazek")
+        let fileManager = FileManager.default
+        try? fileManager.createDirectory(atPath: aliasTarget, withIntermediateDirectories: true)
+        let firstLink = (aliasDir as NSString).appendingPathComponent("a-odkaz")
+        try? fileManager.createSymbolicLink(atPath: (aliasDir as NSString).appendingPathComponent("b-odkaz"),
+                                            withDestinationPath: "svazek")
+        try? fileManager.createSymbolicLink(atPath: firstLink, withDestinationPath: aliasTarget)
+        let aliases = PlaceStore.volumeAliases(in: aliasDir)
+        let resolvedTarget = URL(fileURLWithPath: aliasTarget).resolvingSymlinksInPath().path
+        self.check(aliases == [resolvedTarget: firstLink], "nabídka disků: odkaz na svazek (\(aliases))")
+        try? fileManager.removeItem(atPath: aliasDir)
         // Výchozí pořadí (jen pokud uživatel ještě nic neuložil): Domů první.
         if UserDefaults.standard.object(forKey: "placesOrder") == nil {
             self.check(PlaceStore.allPlaces().first?.detail == NSHomeDirectory(), "výchozí pořadí disků: Domů první")

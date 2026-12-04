@@ -1,5 +1,9 @@
 # Historie změn
 
+## Připravovaná verze
+
+- Nabídka disků: svazek, na jehož kořen vede symbolický odkaz z domovského adresáře (např. ~/DataDisk → /Volumes/DataDisk), se otevře přes cestu odkazu – „..“ z něj vede do domovského adresáře; cesta odkazu je vidět v nabídce i v Upravit nabídku disků.
+
 ## 0.4.0 – 2026-12-04
 
 - Prohlížeč F3: hledání v textu – F7 nebo ⌘F otevře vyhledávací lištu, ⌘G / ⇧⌘G skočí na další / předchozí výskyt, Escape lištu zavře.

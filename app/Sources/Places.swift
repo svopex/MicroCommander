@@ -152,6 +152,12 @@ enum PlaceStore {
         // Svazky kromě systémového (ten je už jako "/"). Připojená uložená
         // sdílená složka se jako disk neukazuje – je v nabídce jako síťová
         // položka, která si zapamatuje svůj přípojný bod.
+        // Svazek, na jehož kořen vede odkaz z domovského adresáře (~/DataDisk →
+        // /Volumes/DataDisk), se otevírá přes cestu odkazu, aby „..“ vedlo do
+        // domovského adresáře. Klíč zůstává podle přípojného bodu (pořadí,
+        // skrytí a zkratky se tím nemění). Domovský adresář se prochází líně –
+        // jen když je připojený nějaký další svazek.
+        lazy var aliases = volumeAliases(in: NSHomeDirectory())
         let shares = NetworkStore.load()
         var shareMounts: [UUID: String] = [:]
         let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsRootFileSystemKey, .volumeURLForRemountingKey]
@@ -165,7 +171,7 @@ enum PlaceStore {
                 continue
             }
             result.append(Place(key: Place.key(drive: url.path), kind: .drive, title: values?.volumeName ?? url.lastPathComponent,
-                                detail: url.path, icon: icon(url.path)))
+                                detail: aliases[url.path] ?? url.path, icon: icon(url.path)))
         }
         // Vlastní adresáře (i neexistující – ikona obecné složky jako v panelu).
         let folderIcon = NSWorkspace.shared.icon(for: .folder)
@@ -184,6 +190,28 @@ enum PlaceStore {
         for share in shares {
             result.append(Place(key: Place.key(network: share.id), kind: .network(share, mountPath: shareMounts[share.id]),
                                 title: share.displayName, detail: share.uncPath, icon: shareIcon))
+        }
+        return result
+    }
+
+    /// Symbolické odkazy v první úrovni adresáře (bez rekurze) podle cíle:
+    /// fyzická cesta cíle → cesta odkazu. Při více odkazech na stejný cíl
+    /// vyhrává abecedně první jméno.
+    /// - Parameter directory: prohledávaný adresář (domovský adresář uživatele)
+    /// - Returns: slovník cíl → odkaz; nečitelný adresář = prázdný slovník
+    static func volumeAliases(in directory: String) -> [String: String] {
+        let fileManager = FileManager.default
+        guard let names = try? fileManager.contentsOfDirectory(atPath: directory) else { return [:] }
+        var result: [String: String] = [:]
+        for name in names.sorted() {
+            let path = (directory as NSString).appendingPathComponent(name)
+            // Jen symbolické odkazy; cíl se plně rozbalí (relativní odkazy, odkaz na odkaz).
+            let url = URL(fileURLWithPath: path)
+            guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true else { continue }
+            let target = url.resolvingSymlinksInPath().path
+            if result[target] == nil {
+                result[target] = path
+            }
         }
         return result
     }
