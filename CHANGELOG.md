@@ -1,6 +1,6 @@
 # Historie změn
 
-## Připravovaná verze
+## 0.5.0 – 2026-12-04
 
 - Nabídka disků: svazek, na jehož kořen vede symbolický odkaz z domovského adresáře (např. ~/DataDisk → /Volumes/DataDisk), se otevře přes cestu odkazu – „..“ z něj vede do domovského adresáře; cesta odkazu je vidět v nabídce i v Upravit nabídku disků.
 

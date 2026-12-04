@@ -1,6 +1,6 @@
 # Changelog
 
-## Upcoming version
+## 0.5.0 – 2026-12-04
 
 - Drive menu: a volume whose root is the target of a symbolic link in the home folder (e.g. ~/DataDisk → /Volumes/DataDisk) opens via the link path – “..” then leads to the home folder; the link path is shown in the menu and in Edit Drive Menu.
 
