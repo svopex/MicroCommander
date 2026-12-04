@@ -272,6 +272,37 @@ final class UISelfTest {
             self.check(self.controller.window?.attachedSheet != nil, "F11 otevře připojení FTP/SFTP")
             self.key(KeyCode.escape, "\u{1b}")
         }))
+        // 11 – prohlížeč F3: ⌘F i F7 otevřou vyhledávací lištu (ne okno hledání ani
+        // dialog nového adresáře hlavního okna), Escape zavře nejdřív lištu, pak okno.
+        let viewer = { ViewerWindowController.openViewers.last }
+        let viewerFindBar = { viewer()?.isFindBarVisible == true }
+        steps.append((ready: { self.windowFree }, action: {
+            ViewerWindowController.open(path: self.root + "/src/b.txt", title: "b.txt")
+        }))
+        let findKeys: [(keyCode: UInt16, chars: String, flags: NSEvent.ModifierFlags, name: String)] = [
+            (3, "f", [.command], "⌘F"),
+            (KeyCode.functionKeys[6], KeyCode.functionKeyString(7), [.function], "F7"),
+        ]
+        for findKey in findKeys {
+            steps.append((ready: { viewer()?.window?.isVisible == true && !viewerFindBar() }, action: {
+                self.key(findKey.keyCode, findKey.chars, findKey.flags, to: viewer()?.window)
+            }))
+            steps.append((ready: { viewerFindBar() }, action: {
+                self.check(viewerFindBar(), "prohlížeč: \(findKey.name) otevře vyhledávací lištu")
+                self.check(FindWindowController.windows.isEmpty && self.windowFree,
+                           "prohlížeč: \(findKey.name) nespustí příkaz hlavního okna")
+                self.key(KeyCode.escape, "\u{1b}", to: viewer()?.window)
+            }))
+            steps.append((ready: { !viewerFindBar() }, action: {
+                self.check(!viewerFindBar() && viewer()?.window?.isVisible == true, "prohlížeč: Escape zavře lištu, okno zůstane")
+            }))
+        }
+        steps.append((ready: { true }, action: {
+            self.key(KeyCode.escape, "\u{1b}", to: viewer()?.window)
+        }))
+        steps.append((ready: { ViewerWindowController.openViewers.isEmpty }, action: {
+            self.check(ViewerWindowController.openViewers.isEmpty, "prohlížeč: druhý Escape zavře okno")
+        }))
         // 11a) Změna atributů (jádro dialogu ⌘F2): jen pro čtení, skrytý a datum změny,
         // pak zpět na původní stav.
         steps.append((ready: { self.windowFree }, action: {

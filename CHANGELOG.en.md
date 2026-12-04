@@ -1,5 +1,9 @@
 # Changelog
 
+## Upcoming version
+
+- F3 viewer: text search – F7 or ⌘F opens the find bar, ⌘G / ⇧⌘G jumps to the next / previous match, Escape closes the bar.
+
 ## 0.3.0 – 2026-11-30
 
 - Settings › Save to File… / Load from File… also transfers FTP/SFTP servers, network shared folders and the drive menu (custom folders, order, hidden items, ⌘0–⌘9 shortcuts); Keychain passwords only when checked while saving (the file is then readable only by its owner). Reset All keeps connections and the drive menu.

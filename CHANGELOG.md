@@ -1,5 +1,9 @@
 # Historie změn
 
+## Připravovaná verze
+
+- Prohlížeč F3: hledání v textu – F7 nebo ⌘F otevře vyhledávací lištu, ⌘G / ⇧⌘G skočí na další / předchozí výskyt, Escape lištu zavře.
+
 ## 0.3.0 – 2026-11-30
 
 - Nastavení › Uložit do souboru… / Načíst ze souboru… přenáší i FTP/SFTP servery, sdílené složky sítě a nabídku disků (vlastní adresáře, pořadí, skrytí, zkratky ⌘0–⌘9); hesla z Klíčenky jen po zaškrtnutí při uložení (soubor pak čte jen vlastník). Obnovit vše připojení a nabídku disků ponechá.

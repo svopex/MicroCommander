@@ -736,10 +736,11 @@ extension CoreError {
 }
 
 /// Interní prohlížeč (F3): text, obrázek, nebo hexadecimální výpis binárních dat.
-/// Escape, F3 i F10 okno zavřou (jako prohlížeč Salamandera).
+/// Escape, F3 i F10 okno zavřou (jako prohlížeč Salamandera); v textu F7 / ⌘F
+/// otevře vyhledávací lištu, ⌘G / ⇧⌘G skočí na další / předchozí výskyt.
 final class ViewerWindowController: NSWindowController, NSWindowDelegate {
-    /// Otevřená okna prohlížeče (drží kontrolery naživu).
-    private static var openViewers: [ViewerWindowController] = []
+    /// Otevřená okna prohlížeče (drží kontrolery naživu; čte i self-test).
+    private(set) static var openViewers: [ViewerWindowController] = []
     /// Maximum načtených dat (větší soubory se zobrazí zkráceně).
     private static let maxBytes = 8 * 1024 * 1024
 
@@ -803,7 +804,8 @@ final class ViewerWindowController: NSWindowController, NSWindowDelegate {
         return lines.joined(separator: "\n")
     }
 
-    /// Okno s textem (neupravitelný NSTextView, neproporcionální písmo).
+    /// Okno s textem (neupravitelný NSTextView, neproporcionální písmo,
+    /// systémová vyhledávací lišta s průběžným zvýrazňováním výskytů).
     private init(title: String, text: String) {
         let window = ViewerWindowController.makeWindow(title: title)
         super.init(window: window)
@@ -815,6 +817,8 @@ final class ViewerWindowController: NSWindowController, NSWindowDelegate {
             textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
             textView.string = text
             textView.textContainerInset = NSSize(width: 6, height: 6)
+            textView.usesFindBar = true
+            textView.isIncrementalSearchingEnabled = true
         }
         window.contentView = scroll
         window.initialFirstResponder = scroll.documentView
@@ -847,25 +851,90 @@ final class ViewerWindowController: NSWindowController, NSWindowDelegate {
         return window
     }
 
+    /// Je v okně zobrazená vyhledávací lišta textu (čte i self-test)?
+    var isFindBarVisible: Bool {
+        (window as? ViewerWindow)?.isFindBarVisible == true
+    }
+
     func windowWillClose(_ notification: Notification) {
         ViewerWindowController.openViewers.removeAll { $0 === self }
     }
 }
 
-/// Okno prohlížeče: Escape, F3 a F10 ho zavřou.
+/// Okno prohlížeče: Escape, F3 a F10 ho zavřou (Escape nejdřív zavře
+/// otevřenou vyhledávací lištu); F7 / ⌘F, ⌘G a ⇧⌘G ovládají hledání v textu.
 private final class ViewerWindow: NSWindow {
+    /// Klávesy hledání: F7 a ⌘F otevřou lištu (při otevřené předají fokus poli
+    /// hledání), ⌘G / ⇧⌘G skočí na další / předchozí výskyt (bez lišty hledají
+    /// text ze schránky hledání).
+    private static let findShortcuts: [(shortcut: Shortcut, action: NSTextFinder.Action)] = [
+        (.function(7), .showFindInterface),
+        (.char("f", keyCode: 3, .command), .showFindInterface),
+        (.char("g", keyCode: 5, .command), .nextMatch),
+        (.char("g", keyCode: 5, [.command, .shift]), .previousMatch),
+    ]
+
+    /// Textový pohled s vyhledávací lištou (nil u obrázku).
+    private var textView: NSTextView? {
+        (contentView as? NSScrollView)?.documentView as? NSTextView
+    }
+
+    /// Je vyhledávací lišta textu zobrazená?
+    var isFindBarVisible: Bool {
+        (contentView as? NSScrollView)?.isFindBarVisible == true
+    }
+
+    // Klávesy hledání se zachytí už jako klávesové zkratky: aplikace je posílá
+    // oknu dřív než hlavnímu menu, kde F7 (nový adresář), ⌘F (hledat) a ⌘G
+    // (zadat cestu) patří příkazům hlavního okna.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, let textView, let action = ViewerWindow.findAction(for: event) {
+            ViewerWindow.perform(action, in: textView)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// Akce hledání pro stisk klávesy (nil = klávesa hledání nepatří).
+    /// - Parameter event: stisk klávesy
+    private static func findAction(for event: NSEvent) -> NSTextFinder.Action? {
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let modifiers = Shortcut.relevantModifiers(event.modifierFlags)
+        return findShortcuts.first { $0.shortcut.matches(keyCode: event.keyCode, chars: chars, modifiers: modifiers) }?.action
+    }
+
+    /// Provede akci NSTextFinder v textovém pohledu (akce se předává tagem odesílatele).
+    /// - Parameters:
+    ///   - action: akce hledání
+    ///   - textView: textový pohled s vyhledávací lištou
+    private static func perform(_ action: NSTextFinder.Action, in textView: NSTextView) {
+        let sender = NSMenuItem()
+        sender.tag = action.rawValue
+        textView.performTextFinderAction(sender)
+    }
+
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == KeyCode.escape {
+            cancelOperation(nil)
+            return
+        }
         // F3 a F10 podle kódů kláves (KeyCode.functionKeys je číslováno od F1).
-        if event.keyCode == KeyCode.escape || event.keyCode == KeyCode.functionKeys[2]
-            || event.keyCode == KeyCode.functionKeys[9] {
+        if event.keyCode == KeyCode.functionKeys[2] || event.keyCode == KeyCode.functionKeys[9] {
             close()
             return
         }
         super.keyDown(with: event)
     }
 
+    // Escape s otevřenou vyhledávací lištou zavře jen lištu a vrátí fokus do textu,
+    // jinak zavře okno.
     override func cancelOperation(_ sender: Any?) {
-        close()
+        if isFindBarVisible, let textView {
+            ViewerWindow.perform(.hideFindInterface, in: textView)
+            makeFirstResponder(textView)
+        } else {
+            close()
+        }
     }
 }
 

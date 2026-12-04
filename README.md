@@ -81,6 +81,7 @@ vyžadují Fn (nebo volbu „Používat F1, F2 atd. jako standardní funkční k
 | ⌫, Tab, ⌥← / ⌥→ | nadřazený adresář, druhý panel, historie |
 | Space / Insert, ⌘A, Num + / − / * | označit, vše, podle masky, invertovat |
 | F2, F3, F4, ⇧F4 | přejmenovat, prohlížeč, editor, nový soubor |
+| F7 / ⌘F, ⌘G / ⇧⌘G (v prohlížeči F3) | hledat v textu, další / předchozí výskyt |
 | F5, F6, F7 | kopírovat, přesunout, nový adresář |
 | F8 / ⇧F8 (⌘F8) | smazat do koše / trvale |
 | F9, F10, F11, ⇧F11, F12 | Terminal, ukončit, FTP/SFTP servery, síť Windows, odpojit / zavřít archiv |
