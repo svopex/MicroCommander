@@ -23,13 +23,24 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   a datum sestavení; vše ukazuje okno O aplikaci.
 - Historie změn je v [CHANGELOG.md](CHANGELOG.md) (česky) a [CHANGELOG.en.md](CHANGELOG.en.md)
   (anglicky). Makefile je kopíruje do balíčku a aplikace je zobrazí v jazyce rozhraní
-  v O aplikaci › **Historie změn** (formát: nadpisy `#`/`##`/`###`, odrážky `- `, vše na jednom řádku).
-- **Každou změnu viditelnou pro uživatele je nutné zapsat do changelogu** (oba soubory,
-  ve stejném commitu) do sekce `## Připravovaná verze` (`## Upcoming version`) nahoře.
-  Vydání: sekci přejmenovat na `## X.Y.Z – datum`, zvýšit verzi v `Info.plist`, commitnout
-  a přidat tag `vX.Y.Z` (`git tag v0.4.0 && git push origin v0.4.0`).
-- Changelog i verze se do balíčku kopírují při sestavení – po jejich změně aplikaci znovu
-  sestavit (`make app`), jinak O aplikaci ukazuje starou verzi a historii.
+  v O aplikaci › **Historie změn** (formát: jen nadpisy `#`/`##`/`###`, odrážky `- `
+  a odstavce, každá položka na jednom řádku).
+- **Každou změnu viditelnou pro uživatele (funkce, oprava, změna ovládání) je nutné zapsat
+  do changelogu** jedním řádkem do obou souborů ve stejném commitu, do sekce
+  `## Připravovaná verze` (`## Upcoming version`) nahoře (chybí-li, vytvořit). Refaktoring,
+  testy a úpravy jen webu nebo README se nezapisují.
+- Vydání jen na pokyn autora: sekci přejmenovat na `## X.Y.Z – RRRR-MM-DD`, zvýšit verzi
+  v `Info.plist` a v tomto README, commitnout, přidat tag `vX.Y.Z` a pushnout i tag
+  (`git tag v0.4.0 && git push origin v0.4.0`).
+
+## Postup při změnách
+
+- **Po každém commitu a push aplikaci znovu přeložit** (`make app`) – changelog i verze
+  se do balíčku kopírují při sestavení, jinak O aplikaci ukazuje starou verzi a historii.
+- Před commitem zkontrolovat, zda README odpovídá změnám; u refaktoringu, testů
+  a kosmetiky ho neměnit. Podrobnosti patří do nápovědy F1, changelogu nebo komentářů v kódu.
+- Větší změny (nová funkce, změna ovládání či chování) promítnout ve stejném commitu
+  i do webu: `index.html` (česky) a `en/index.html` (anglicky); drobné opravy a refaktoring ne.
 
 ## Funkce
 
