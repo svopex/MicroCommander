@@ -1,6 +1,6 @@
 # Historie změn
 
-## Připravovaná verze
+## 0.4.0 – 2026-12-04
 
 - Prohlížeč F3: hledání v textu – F7 nebo ⌘F otevře vyhledávací lištu, ⌘G / ⇧⌘G skočí na další / předchozí výskyt, Escape lištu zavře.
 

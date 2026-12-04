@@ -1,6 +1,6 @@
 # Changelog
 
-## Upcoming version
+## 0.4.0 – 2026-12-04
 
 - F3 viewer: text search – F7 or ⌘F opens the find bar, ⌘G / ⇧⌘G jumps to the next / previous match, Escape closes the bar.
 

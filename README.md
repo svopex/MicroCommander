@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.3.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.4.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 
@@ -27,7 +27,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - **Každou změnu viditelnou pro uživatele je nutné zapsat do changelogu** (oba soubory,
   ve stejném commitu) do sekce `## Připravovaná verze` (`## Upcoming version`) nahoře.
   Vydání: sekci přejmenovat na `## X.Y.Z – datum`, zvýšit verzi v `Info.plist`, commitnout
-  a přidat tag `vX.Y.Z` (`git tag v0.3.0 && git push origin v0.3.0`).
+  a přidat tag `vX.Y.Z` (`git tag v0.4.0 && git push origin v0.4.0`).
 - Changelog i verze se do balíčku kopírují při sestavení – po jejich změně aplikaci znovu
   sestavit (`make app`), jinak O aplikaci ukazuje starou verzi a historii.
 
