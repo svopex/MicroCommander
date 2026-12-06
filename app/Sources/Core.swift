@@ -841,11 +841,15 @@ func probeArchive(path: String) -> Int32 {
 
 /// Šifrování souborů ZIP archivu na lokálním disku (čte jen centrální adresář).
 /// - Parameter path: lokální cesta k archivu
-/// - Returns: počty souborů podle metody šifrování; nil = poškozený či nečitelný archiv
-func probeZipEncryption(path: String) -> SalZipEncryption? {
+/// - Returns: počty souborů podle metody šifrování a několik cest nešifrovaných
+///   souborů jako příklad (limit určuje jádro); nil = poškozený či nečitelný archiv
+func probeZipEncryption(path: String) -> (summary: SalZipEncryption, plainExamples: [String])? {
     var summary = SalZipEncryption()
-    let code = path.withCString { sal_zip_probe_encryption($0, &summary) }
-    return code == SAL_OK ? summary : nil
+    var names = [CChar](repeating: 0, count: 4096)
+    let code = path.withCString { sal_zip_probe_encryption($0, &summary, &names, names.count) }
+    guard code == SAL_OK else { return nil }
+    let examples = String(cString: names).split(separator: "\n").map(String.init)
+    return (summary, examples)
 }
 
 /// Formátuje velikost do lidsky čitelné podoby (B/KB/MB/GB…).

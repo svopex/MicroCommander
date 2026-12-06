@@ -219,8 +219,12 @@ int32_t sal_probe_archive(const char *path);
 
 /* Šifrování souborů ZIP archivu na lokálním disku bez jeho otevření
  * (čte jen centrální adresář a hlavičky položek). Vrací SAL_OK a vyplní
- * `out`, u poškozeného či nečitelného archivu záporný kód chyby. */
-int32_t sal_zip_probe_encryption(const char *path, SalZipEncryption *out);
+ * `out`, u poškozeného či nečitelného archivu záporný kód chyby. Do
+ * `plain_names` (může být NULL) zapíše několik prvních cest nešifrovaných
+ * souborů jako příklad (limit PLAIN_EXAMPLES_LIMIT v zipfs.rs),
+ * oddělené '\n' (UTF-8, NUL na konci, dlouhý seznam se zkrátí). */
+int32_t sal_zip_probe_encryption(const char *path, SalZipEncryption *out,
+                                 char *plain_names, size_t plain_names_len);
 
 /* Vytvoření ZIP archivu z vybraných položek libovolného VFS, volitelně se
  * šifrováním (SAL_ZIP_ENC_*); password se u NONE ignoruje. */

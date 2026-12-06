@@ -135,32 +135,54 @@ pub struct EncryptionSummary {
 
 impl EncryptionSummary {
     /// Započte jeden soubor archivu.
-    fn add(&mut self, encryption: ItemEncryption, size: u64) {
+    /// - Returns: true, pokud se soubor započetl jako nešifrovaný (`plain`)
+    fn add(&mut self, encryption: ItemEncryption, size: u64) -> bool {
         match encryption {
-            ItemEncryption::None if size > 0 => self.plain += 1,
+            ItemEncryption::None if size > 0 => {
+                self.plain += 1;
+                return true;
+            }
             ItemEncryption::None => {}
             ItemEncryption::ZipCrypto => self.zipcrypto += 1,
             ItemEncryption::Aes128 => self.aes128 += 1,
             ItemEncryption::Aes192 => self.aes192 += 1,
             ItemEncryption::Aes256 => self.aes256 += 1,
         }
+        false
     }
+}
+
+/// Nejvyšší počet příkladů nešifrovaných souborů ve výsledku zjištění.
+const PLAIN_EXAMPLES_LIMIT: usize = 5;
+
+/// Výsledek zjištění šifrování archivu: souhrn podle metod a příklady
+/// nešifrovaných neprázdných souborů (nejvýš `PLAIN_EXAMPLES_LIMIT`, v pořadí archivu).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct EncryptionProbe {
+    pub summary: EncryptionSummary,
+    pub plain_examples: Vec<String>,
 }
 
 /// Zjistí šifrování souborů ZIP archivu bez jeho otevření jako VFS
 /// (pro odznak u souboru .zip ve výpisu lokálního adresáře).
 ///
 /// Čte jen centrální adresář a lokální hlavičky položek, obsah souborů ne.
-pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionSummary> {
+pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
     let mut archive = ZipArchive::new(File::open(archive_path)?)?;
-    let mut summary = EncryptionSummary::default();
+    let mut probe = EncryptionProbe::default();
     for archive_index in 0..archive.len() {
         let file = archive.by_index_raw(archive_index)?;
-        if !file.is_dir() {
-            summary.add(entry_encryption(&file), file.size());
+        if file.is_dir() {
+            continue;
+        }
+        // Započtený nešifrovaný soubor je i příkladem pro vysvětlení u částečně
+        // šifrovaného archivu (prvních PLAIN_EXAMPLES_LIMIT).
+        let counted_plain = probe.summary.add(entry_encryption(&file), file.size());
+        if counted_plain && probe.plain_examples.len() < PLAIN_EXAMPLES_LIMIT {
+            probe.plain_examples.push(canonical_entry_name(file.name()));
         }
     }
-    Ok(summary)
+    Ok(probe)
 }
 
 /// Jedna položka indexu archivu (metadata z centrálního adresáře).
@@ -483,8 +505,9 @@ mod tests {
         assert_eq!(encryption_of("plain.txt"), ItemEncryption::None);
         assert_eq!(encryption_of("pod"), ItemEncryption::None);
 
-        let summary = probe_encryption(&zip_path).unwrap();
-        assert_eq!(summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1 });
+        let probe = probe_encryption(&zip_path).unwrap();
+        assert_eq!(probe.summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1 });
+        assert_eq!(probe.plain_examples, vec!["plain.txt".to_string()]);
         fs::remove_dir_all(&base).unwrap();
     }
 

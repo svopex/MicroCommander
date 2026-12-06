@@ -21,6 +21,8 @@ struct EncryptionInfo: Equatable {
     var aes256: UInt32 = 0
     /// Popisuje celý archiv, ne jednu položku uvnitř archivu.
     var isArchive = false
+    /// Příklady nešifrovaných souborů archivu (prvních několik cest, limit určuje jádro).
+    var plainExamples: [String] = []
 
     /// Šifrování položky otevřeného archivu podle jejích příznaků.
     /// - Parameter item: položka výpisu; nil, pokud není šifrovaná
@@ -36,8 +38,11 @@ struct EncryptionInfo: Equatable {
     }
 
     /// Šifrování celého archivu podle souhrnu z jádra.
-    /// - Parameter summary: výsledek sal_zip_probe_encryption; nil, pokud není šifrovaný žádný soubor
-    init?(archive summary: SalZipEncryption) {
+    /// - Parameters:
+    ///   - summary: výsledek sal_zip_probe_encryption; nil, pokud není šifrovaný žádný soubor
+    ///   - plainExamples: příklady nešifrovaných souborů
+    init?(archive summary: SalZipEncryption, plainExamples: [String]) {
+        self.plainExamples = plainExamples
         plain = summary.plain
         zipCrypto = summary.zipcrypto
         aes128 = summary.aes128
@@ -93,6 +98,15 @@ struct EncryptionInfo: Equatable {
         }
         if plain > 0 {
             paragraphs.append(tr("Část souborů v archivu není šifrovaná – přečte je kdokoli i bez hesla."))
+            // Příklady nešifrovaných souborů jako odrážky, zbytek jen počtem.
+            if !plainExamples.isEmpty {
+                var lines = [tr("Nešifrované soubory, například:")] + plainExamples.map { "• " + $0 }
+                let remaining = Int(plain) - plainExamples.count
+                if remaining > 0 {
+                    lines.append(tr("… a dalších %@", String(remaining)))
+                }
+                paragraphs.append(lines.joined(separator: "\n"))
+            }
         }
         if zipCrypto == 0 {
             paragraphs.append(tr("%@ je silné šifrování (WinZip AES); bezpečnost závisí na síle hesla.", aesName))
@@ -171,6 +185,9 @@ private final class EncryptionPopoverController: NSViewController {
     private let info: EncryptionInfo
     /// Šířka textu vysvětlení (body).
     private static let textWidth: CGFloat = 340
+    /// Okraj obsahu od hrany bubliny (body); bublina má velké zaoblení rohů.
+    private static let horizontalInset: CGFloat = 20
+    private static let verticalInset: CGFloat = 16
 
     init(info: EncryptionInfo) {
         self.info = info
@@ -200,8 +217,18 @@ private final class EncryptionPopoverController: NSViewController {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
-        view = stack
+        // Okraje přes vazby v obalovém pohledu: edgeInsets kořenového NSStackView
+        // popover při výpočtu velikosti nerespektoval a text sahal až k hraně.
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let container = NSView()
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: Self.horizontalInset),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -Self.horizontalInset),
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: Self.verticalInset),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -Self.verticalInset),
+        ])
+        view = container
     }
 }
 
@@ -256,7 +283,7 @@ final class ZipEncryptionCache {
         if let cached, cached.size == size, cached.mtime == mtime {
             return cached.info
         }
-        let info = probeZipEncryption(path: path).flatMap { EncryptionInfo(archive: $0) }
+        let info = probeZipEncryption(path: path).flatMap { EncryptionInfo(archive: $0.summary, plainExamples: $0.plainExamples) }
         lock.lock()
         defer { lock.unlock() }
         if entries.count >= Self.capacity { entries.removeAll() }

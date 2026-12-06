@@ -122,6 +122,8 @@ func run() throws {
     try corePackZip(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: zipPath, state: state)
     expect(FileManager.default.fileExists(atPath: zipPath), "ZIP archiv vytvořen")
     expect(probeArchive(path: zipPath) == SAL_VFS_ZIP, "probe rozpoznal ZIP")
+    expect(probeZipEncryption(path: zipPath)?.plainExamples == ["a.txt", "pod/b.txt"],
+           "sal_zip_probe_encryption vrátí nešifrované soubory jako příklady")
     guard let zipVfs = Vfs.openZip(path: zipPath) else {
         print("FAIL otevření ZIP archivu")
         exit(1)
@@ -166,13 +168,13 @@ func run() throws {
     expect(aesItems.first?.isEncrypted == true, "položka pod/b.txt má příznak šifrování")
     expect(aesItems.first?.encryptionMethod == SAL_ENC_AES256, "položka pod/b.txt má příznak AES-256")
     // Šifrování souboru .zip bez otevření archivu (odznak v panelu): AES-256 i ZipCrypto.
-    let aesSummary = probeZipEncryption(path: aesPath)
+    let aesSummary = probeZipEncryption(path: aesPath)?.summary
     expect(aesSummary?.aes256 == 2 && aesSummary?.plain == 0 && aesSummary?.zipcrypto == 0,
            "sal_zip_probe_encryption hlásí 2 soubory AES-256")
     let zipCryptoPath = base + "/stare.zip"
     try corePackZip(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: zipCryptoPath,
                     encryption: .zipCrypto("stare"), state: state)
-    let zipCryptoSummary = probeZipEncryption(path: zipCryptoPath)
+    let zipCryptoSummary = probeZipEncryption(path: zipCryptoPath)?.summary
     expect(zipCryptoSummary?.zipcrypto == 2 && zipCryptoSummary?.aes256 == 0,
            "sal_zip_probe_encryption hlásí 2 soubory ZipCrypto")
     let zipCryptoItems = try Vfs.openZip(path: zipCryptoPath)?.list("/pod") ?? []
@@ -235,7 +237,7 @@ func run() throws {
             let text = try? String(contentsOfFile: out + "/a.txt", encoding: .utf8)
             expect(foreignVfs.hasEncrypted && text == "obsah a", "jádro přečetlo \(label) archiv z bsdtar")
             // Metodu šifrování cizího archivu jádro rozliší stejně jako u vlastního.
-            expect(probeZipEncryption(path: foreign)?[keyPath: count] == 1, "sal_zip_probe_encryption pozná \(label) archiv z bsdtar")
+            expect(probeZipEncryption(path: foreign)?.summary[keyPath: count] == 1, "sal_zip_probe_encryption pozná \(label) archiv z bsdtar")
         }
     }
 

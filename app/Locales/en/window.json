@@ -199,5 +199,7 @@
   "%@× %@": "%@× %@",
   "%@× nešifrováno": "%@× not encrypted",
   "Soubory v archivu: %@.": "Files in the archive: %@.",
-  "Doporučení: archiv rozbalte a znovu zabalte se šifrováním AES-256 (⌥F5).": "Recommendation: extract the archive and pack it again with AES-256 encryption (⌥F5)."
+  "Doporučení: archiv rozbalte a znovu zabalte se šifrováním AES-256 (⌥F5).": "Recommendation: extract the archive and pack it again with AES-256 encryption (⌥F5).",
+  "Nešifrované soubory, například:": "Unencrypted files, for example:",
+  "… a dalších %@": "… and %@ more"
 }

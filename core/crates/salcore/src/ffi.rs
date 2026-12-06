@@ -848,9 +848,15 @@ pub unsafe extern "C" fn sal_probe_archive(path: *const c_char) -> i32 {
 }
 
 /// # Safety
-/// `path` platný C řetězec, `out` ukazatel na zapisovatelnou strukturu (nebo NULL).
+/// `path` platný C řetězec, `out` ukazatel na zapisovatelnou strukturu (nebo NULL),
+/// `plain_names` buffer délky `plain_names_len` (nebo NULL).
 #[no_mangle]
-pub unsafe extern "C" fn sal_zip_probe_encryption(path: *const c_char, out: *mut EncryptionSummary) -> i32 {
+pub unsafe extern "C" fn sal_zip_probe_encryption(
+    path: *const c_char,
+    out: *mut EncryptionSummary,
+    plain_names: *mut c_char,
+    plain_names_len: usize,
+) -> i32 {
     let Some(path_str) = opt_string(path) else {
         return crate::error::SAL_ERR_GENERIC;
     };
@@ -859,8 +865,13 @@ pub unsafe extern "C" fn sal_zip_probe_encryption(path: *const c_char, out: *mut
     }
     // Poškozený nebo nečitelný archiv vrací jen kód chyby – UI odznak nezobrazí.
     match catch(|| crate::zipfs::probe_encryption(Path::new(&path_str))) {
-        Ok(summary) => {
-            *out = summary;
+        Ok(probe) => {
+            *out = probe.summary;
+            // Příklady nešifrovaných souborů oddělené novým řádkem (konec řádku
+            // ve jménu by oddělování rozbil – nahradí se mezerou); text se
+            // zkopíruje stejně jako hláška chyby, přetečení buffer zkrátí.
+            let names: Vec<String> = probe.plain_examples.iter().map(|name| name.replace(['\n', '\r'], " ")).collect();
+            write_err(plain_names, plain_names_len, &names.join("\n"));
             crate::error::SAL_OK
         }
         Err(error) => error.code(),
