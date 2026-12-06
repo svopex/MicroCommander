@@ -565,7 +565,7 @@ final class PanelController: NSObject {
     /// příznaků, soubor .zip na lokálním disku podle zjištění na pozadí.
     /// - Parameter item: položka výpisu
     /// - Returns: nil = bez odznaku (nešifrovaná položka v archivu, jiný soubor
-    ///   než .zip, nečitelný archiv nebo ještě nezjištěno)
+    ///   než .zip, soubor mimo lokální disk nebo ještě nezjištěno)
     func encryptionInfo(for item: Item) -> EncryptionInfo? {
         EncryptionInfo(item: item) ?? zipEncryption[item.name]
     }

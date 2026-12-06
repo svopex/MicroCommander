@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use zip::read::{ZipArchive, ZipFile};
-use zip::result::ZipError;
+use zip::result::{ZipError, ZipResult};
 
 use crate::archive::{self, canonical_entry_name};
 use crate::error::{SalError, SalResult};
@@ -173,7 +173,13 @@ pub struct EncryptionProbe {
 /// (pro odznak u souboru .zip ve výpisu lokálního adresáře).
 ///
 /// Čte jen centrální adresář a lokální hlavičky položek, obsah souborů ne.
+/// Archiv, který nejde přečíst, vrací chybu s popisem problému.
 pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
+    probe_entries(archive_path).map_err(|err| describe_zip_error(archive_path, err))
+}
+
+/// Projde položky archivu pro `probe_encryption` (chyby v podobě z crate `zip`).
+fn probe_entries(archive_path: &Path) -> ZipResult<EncryptionProbe> {
     let mut archive = ZipArchive::new(File::open(archive_path)?)?;
     let mut probe = EncryptionProbe::default();
     for archive_index in 0..archive.len() {
@@ -189,6 +195,77 @@ pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
         }
     }
     Ok(probe)
+}
+
+/// Velikost záznamu konce archivu (EOCD) bez komentáře a lokátoru ZIP64 v bajtech.
+const EOCD_SIZE: u64 = 22;
+const ZIP64_LOCATOR_SIZE: u64 = 20;
+/// Nejdelší komentář archivu – EOCD leží nejvýš tak daleko od konce souboru.
+const MAX_COMMENT_SIZE: u64 = 65535;
+
+/// Problém archivu poznatelný z jeho konce (EOCD) podle specifikace ZIP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TailProblem {
+    /// Konec archivu (EOCD) chybí – neúplný soubor, nebo vůbec nejde o ZIP.
+    MissingEnd,
+    /// EOCD uvádí jiný disk než první – archiv rozdělený na víc dílů.
+    MultiDisk,
+    /// Archiv nad 4 GiB bez lokátoru ZIP64 – pozice a počty v EOCD jsou uříznuté.
+    MissingZip64,
+}
+
+/// Přečte konec archivu (posledních nejvýš 64 KiB) a pozná typické problémy.
+///
+/// EOCD je poslední podpis `PK\x05\x06` (za ním už jen komentář archivu);
+/// na bajtech 4–7 nese číslo disku a disku se začátkem centrálního adresáře,
+/// těsně před ním leží u archivu nad 4 GiB (nebo s víc než 65 535 položkami)
+/// lokátor ZIP64 `PK\x06\x07`, který programy bez podpory ZIP64 nezapíšou.
+/// - Returns: nalezený problém, nil = konec archivu vypadá v pořádku
+fn diagnose_tail(archive_path: &Path) -> io::Result<Option<TailProblem>> {
+    let file = File::open(archive_path)?;
+    let len = file.metadata()?.len();
+    let tail_len = (EOCD_SIZE + MAX_COMMENT_SIZE + ZIP64_LOCATOR_SIZE).min(len);
+    let mut tail = vec![0u8; tail_len as usize];
+    file.read_exact_at(&mut tail, len - tail_len)?;
+    let Some(eocd) = tail.windows(4).rposition(|window| window == b"PK\x05\x06") else {
+        return Ok(Some(TailProblem::MissingEnd));
+    };
+    // Čísla disků (u16) za podpisem; jednodílný archiv má obě nulová.
+    if tail.len() >= eocd + 8 && tail[eocd + 4..eocd + 8] != [0, 0, 0, 0] {
+        return Ok(Some(TailProblem::MultiDisk));
+    }
+    let locator = ZIP64_LOCATOR_SIZE as usize;
+    let has_locator = eocd >= locator && &tail[eocd - locator..eocd - locator + 4] == b"PK\x06\x07";
+    if len > u64::from(u32::MAX) && !has_locator {
+        return Ok(Some(TailProblem::MissingZip64));
+    }
+    Ok(None)
+}
+
+/// Převede chybu čtení ZIP archivu na srozumitelný popis problému pro UI
+/// (odznak „!“ u souboru .zip a hláška při otevření).
+///
+/// Chyby souboru (neexistuje, přístup odepřen) zůstávají beze změny; jinak
+/// rozhoduje konec archivu (viz `diagnose_tail`), nepodporovaná funkce ZIP,
+/// a když nic z toho, obecně poškozená struktura s detailem od crate `zip`.
+fn describe_zip_error(archive_path: &Path, err: ZipError) -> SalError {
+    use crate::i18n::{tr, trf};
+    let detail = err.to_string();
+    let message = match (err, diagnose_tail(archive_path).ok().flatten()) {
+        (ZipError::Io(io_err), _) => return SalError::from(io_err),
+        (_, Some(TailProblem::MissingZip64)) => tr(
+            "Archiv je větší než 4 GB, ale chybí mu záznamy ZIP64, které ZIP od této velikosti vyžaduje – program, který ho vytvořil, je nezapsal. Počty a pozice položek v archivu jsou proto uříznuté.",
+        ),
+        (_, Some(TailProblem::MultiDisk)) => {
+            tr("Archiv je rozdělený na více dílů (.z01, .z02…) – takový archiv MicroCommander neotevře.")
+        }
+        (_, Some(TailProblem::MissingEnd)) => tr(
+            "Chybí nebo je poškozený konec archivu (centrální adresář) – soubor je nejspíš neúplný (přerušené stahování či kopírování), nebo to není ZIP.",
+        ),
+        (ZipError::UnsupportedArchive(reason), None) => trf("Archiv používá nepodporovanou funkci ZIP ({}).", &[&reason]),
+        (_, None) => trf("Struktura archivu je poškozená ({}).", &[&detail]),
+    };
+    SalError::Io(message)
 }
 
 /// Jedna položka indexu archivu (metadata z centrálního adresáře).
@@ -219,7 +296,14 @@ pub struct ZipFs {
 
 impl ZipFs {
     /// Otevře ZIP archiv a sestaví index položek (obsah souborů se nečte).
+    /// Archiv, který nejde přečíst, vrací chybu se srozumitelným popisem
+    /// problému (viz `describe_zip_error`).
     pub fn open(archive_path: &Path) -> SalResult<ZipFs> {
+        Self::read_index(archive_path).map_err(|err| describe_zip_error(archive_path, err))
+    }
+
+    /// Načte archiv a sestaví index (chyby v podobě z crate `zip`).
+    fn read_index(archive_path: &Path) -> ZipResult<ZipFs> {
         // Ověření, že jde o čitelný ZIP; selže u poškozených souborů hned.
         let file = SharedFile { file: Arc::new(File::open(archive_path)?), pos: 0 };
         let mut archive = ZipArchive::new(file)?;
@@ -516,6 +600,56 @@ mod tests {
         // Nešifrovaný symbolický odkaz se počítá zvlášť, ne mezi nešifrované soubory.
         assert_eq!(probe.summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1, symlinks: 1 });
         assert_eq!(probe.plain_examples, vec!["plain.txt".to_string()]);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Konec archivu: nad 4 GiB bez lokátoru ZIP64 → chybí ZIP64; s lokátorem
+    /// nebo malý v pořádku; nenulové číslo disku → víc dílů; bez EOCD → chybí konec.
+    /// Velký soubor je řídký (zapíše se jen konec), na disku nezabírá místo.
+    #[test]
+    fn test_diagnose_tail() {
+        let base = std::env::temp_dir().join(format!("salcore-ziptail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        // Konec archivu: EOCD (podpis + 18 bajtů, první dva u16 = čísla disků)
+        // za volitelným lokátorem ZIP64.
+        let write_tail = |name: &str, len: u64, with_locator: bool, disk: u8| {
+            let path = base.join(name);
+            let file = File::create(&path).unwrap();
+            let mut tail = Vec::new();
+            if with_locator {
+                tail.extend_from_slice(b"PK\x06\x07");
+                tail.extend_from_slice(&[0; 16]);
+            }
+            tail.extend_from_slice(b"PK\x05\x06");
+            tail.extend_from_slice(&[disk, 0]);
+            tail.extend_from_slice(&[0; 16]);
+            file.write_all_at(&tail, len - tail.len() as u64).unwrap();
+            path
+        };
+        let big = 5 << 30;
+        let diagnose = |path: PathBuf| diagnose_tail(&path).unwrap();
+        assert_eq!(diagnose(write_tail("bez.zip", big, false, 0)), Some(TailProblem::MissingZip64));
+        assert_eq!(diagnose(write_tail("s.zip", big, true, 0)), None);
+        assert_eq!(diagnose(write_tail("maly.zip", 4096, false, 0)), None);
+        assert_eq!(diagnose(write_tail("dily.zip", 4096, false, 1)), Some(TailProblem::MultiDisk));
+        let plain = base.join("text.zip");
+        fs::write(&plain, b"tohle neni zip").unwrap();
+        assert_eq!(diagnose(plain), Some(TailProblem::MissingEnd));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Soubor, který není ZIP, hlásí srozumitelný popis (neúplný / není ZIP).
+    #[test]
+    fn test_describe_zip_error_for_non_zip() {
+        let base = std::env::temp_dir().join(format!("salcore-zipbad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let path = base.join("text.zip");
+        fs::write(&path, b"tohle neni zip").unwrap();
+        let message = ZipFs::open(&path).err().unwrap().to_string();
+        assert!(message.contains("není ZIP"), "{message}");
+        assert!(probe_encryption(&path).is_err());
         fs::remove_dir_all(&base).unwrap();
     }
 

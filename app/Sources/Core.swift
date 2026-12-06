@@ -176,9 +176,20 @@ final class Vfs {
         return wrap(sal_open_local(nil))
     }
 
-    /// ZIP archiv jako VFS.
+    /// ZIP archiv jako VFS; archiv, který nejde přečíst, hodí chybu
+    /// s popisem problému od jádra (poškozený archiv, chybí ZIP64…).
+    static func openZipChecked(path: String) throws -> Vfs {
+        let errSize = 1024
+        var err = [CChar](repeating: 0, count: errSize)
+        guard let vfs = path.withCString({ wrap(sal_open_zip($0, &err, errSize)) }) else {
+            throw CoreError.code(SAL_ERR_GENERIC, String(cString: err))
+        }
+        return vfs
+    }
+
+    /// ZIP archiv jako VFS; nil = nejde otevřít.
     static func openZip(path: String) -> Vfs? {
-        path.withCString { wrap(sal_open_zip($0)) }
+        try? openZipChecked(path: path)
     }
 
     /// TAR / TAR.GZ archiv jako VFS.
@@ -187,13 +198,19 @@ final class Vfs {
     }
 
     /// Otevře soubor na disku jako archivní VFS, pokud to archiv je (pozná se
-    /// podle obsahu); nil = není archiv nebo nejde otevřít.
-    static func openArchive(path: String) -> Vfs? {
+    /// podle obsahu); nil = není archiv. ZIP, který nejde přečíst, hodí chybu
+    /// s popisem problému (UI ho pak nepředá potichu jiné aplikaci).
+    static func openArchiveChecked(path: String) throws -> Vfs? {
         switch probeArchive(path: path) {
-        case SAL_VFS_ZIP: return openZip(path: path)
+        case SAL_VFS_ZIP: return try openZipChecked(path: path)
         case SAL_VFS_TAR: return openTar(path: path)
         default: return nil
         }
+    }
+
+    /// Jako openArchiveChecked, ale archiv, který nejde otevřít, vrací nil.
+    static func openArchive(path: String) -> Vfs? {
+        (try? openArchiveChecked(path: path)) ?? nil
     }
 
     /// Připojení FTP; hodí chybu s textem od jádra.
@@ -842,14 +859,20 @@ func probeArchive(path: String) -> Int32 {
 /// Šifrování souborů ZIP archivu na lokálním disku (čte jen centrální adresář).
 /// - Parameter path: lokální cesta k archivu
 /// - Returns: počty souborů podle metody šifrování a několik cest nešifrovaných
-///   souborů jako příklad (limit určuje jádro); nil = poškozený či nečitelný archiv
-func probeZipEncryption(path: String) -> (summary: SalZipEncryption, plainExamples: [String])? {
+///   souborů jako příklad (limit určuje jádro); chyba nese popis problému
+///   archivu, který nejde přečíst
+func probeZipEncryption(path: String) -> Result<(summary: SalZipEncryption, plainExamples: [String]), CoreError> {
     var summary = SalZipEncryption()
-    var names = [CChar](repeating: 0, count: 4096)
-    let code = path.withCString { sal_zip_probe_encryption($0, &summary, &names, names.count) }
-    guard code == SAL_OK else { return nil }
+    let namesSize = 4096
+    let errSize = 1024
+    var names = [CChar](repeating: 0, count: namesSize)
+    var err = [CChar](repeating: 0, count: errSize)
+    let code = path.withCString { sal_zip_probe_encryption($0, &summary, &names, namesSize, &err, errSize) }
+    guard code == SAL_OK else {
+        return .failure(.code(code, String(cString: err)))
+    }
     let examples = String(cString: names).split(separator: "\n").map(String.init)
-    return (summary, examples)
+    return .success((summary, examples))
 }
 
 /// Formátuje velikost do lidsky čitelné podoby (B/KB/MB/GB…).

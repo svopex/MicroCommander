@@ -51,7 +51,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ (jen čtení,
   i zaheslované ZIP AES/ZipCrypto; odznak „C“ za jménem ZIPu či položky: červený =
   ZipCrypto nebo jen část šifrovaná, zelený = AES, šedý přeškrtnutý = bez hesla,
-  klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
+  oranžový „!“ = ZIP nejde přečíst; klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
   sdílené složky sítě Windows (SMB, připojené systémově do `/Volumes`).
   Kopírování, přesun a mazání fungují mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,
@@ -190,7 +190,8 @@ assety přes `../site/`) s obsahem 1:1, přepínačem CS / EN a motivu (`site/th
 
 ## Omezení
 
-- bez pluginů; archivy jen pro čtení (nové ZIP přes ⌥F5), 7z/RAR nejsou podporované
+- bez pluginů; archivy jen pro čtení (nové ZIP přes ⌥F5), 7z/RAR nejsou podporované;
+  ZIP, který nejde přečíst (např. nad 4 GB bez ZIP64), Enter nabídne rozbalit přes `ditto`
 - soubor z archivu či FTP se pro F3/Enter rozbalí do dočasného adresáře; F4 jen lokálně
 - koš jen na lokálních discích, které ho mají; jinde je mazání trvalé
 - FTP bez TLS; SFTP neověřuje klíč serveru proti `~/.ssh/known_hosts`

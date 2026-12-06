@@ -2,6 +2,7 @@
 
 ## Upcoming version
 
+- A ZIP that cannot be read (damaged, incomplete, over 4 GB without ZIP64 records, split into parts…) shows an orange exclamation mark after its name with a description of the problem. Enter and ⌥F6 no longer silently hand it to Archive Utility: they show the problem and offer extraction with ditto into a new folder in the built-in terminal, where every extracted file is listed.
 - A ZIP archive without a password shows a grey crossed-out “C” badge after its name; clicking it explains that anyone can read the content and recommends AES-256 encryption.
 - Encrypted ZIP archives show a “C” badge after the name – for .zip files in a folder and for items inside an archive: red = weak ZipCrypto encryption or only some files encrypted, green = AES (128/192/256); unencrypted symbolic links (they contain only the link target) do not turn the badge red. Clicking the badge shows an explanation (for a partially encrypted archive with examples of unencrypted files); the info line names the encryption method. Encryption of .zip files is not checked on network volumes.
 

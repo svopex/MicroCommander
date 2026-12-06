@@ -207,5 +207,11 @@
   "nešifrováno (bez hesla)": "not encrypted (no password)",
   "Žádný soubor v archivu není šifrovaný – obsah přečte kdokoli, kdo archiv získá (např. z disku, zálohy nebo přílohy e-mailu).": "No file in the archive is encrypted – anyone who gets hold of the archive (e.g. from a disk, a backup or an e-mail attachment) can read its content.",
   "Citlivá data zabalte se šifrováním AES-256 (⌥F5).": "Pack sensitive data with AES-256 encryption (⌥F5).",
-  "Nešifrováno": "Not encrypted"
+  "Nešifrováno": "Not encrypted",
+  "Archiv nejde přečíst": "Archive cannot be read",
+  "archiv nejde přečíst": "archive cannot be read",
+  "MicroCommander ho neotevře (Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu). Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.": "MicroCommander cannot open it (Enter offers extraction with a macOS tool, listed in the terminal). Other programs may extract it – but check the result, files may be missing or damaged.",
+  "Archiv nejde otevřít": "Archive Cannot Be Opened",
+  "„%@“ nejde otevřít:\n%@\n\nMůžete ho zkusit rozbalit nástrojem macOS (ditto, stejně jako Archivní nástroj) do nové složky:\n%@\n\nPrůběh – každý rozbalovaný soubor – uvidíte ve vestavěném terminálu; výsledek zkontrolujte.": "“%@” cannot be opened:\n%@\n\nYou can try to extract it with a macOS tool (ditto, like Archive Utility) into a new folder:\n%@\n\nYou will see the progress – every extracted file – in the built-in terminal; check the result.",
+  "Rozbalit v terminálu": "Extract in Terminal"
 }

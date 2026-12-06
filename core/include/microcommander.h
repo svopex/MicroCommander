@@ -117,7 +117,8 @@ void sal_set_language(const char *language);
 SalVfs *sal_open_local(const char *root);
 
 /* Otevření archivu jako VFS (jen pro čtení). Vrací NULL při selhání. */
-SalVfs *sal_open_zip(const char *archive_path);
+/* Archiv, který nejde přečíst, vrací NULL a popis problému v `err`. */
+SalVfs *sal_open_zip(const char *archive_path, char *err, size_t err_len);
 SalVfs *sal_open_tar(const char *archive_path); /* .tar i .tar.gz */
 
 /* Připojení FTP / SFTP. Vrací NULL při selhání (text v err). */
@@ -223,9 +224,11 @@ int32_t sal_probe_archive(const char *path);
  * `out`, u poškozeného či nečitelného archivu záporný kód chyby. Do
  * `plain_names` (může být NULL) zapíše několik prvních cest nešifrovaných
  * souborů jako příklad (limit PLAIN_EXAMPLES_LIMIT v zipfs.rs),
- * oddělené '\n' (UTF-8, NUL na konci, dlouhý seznam se zkrátí). */
+ * oddělené '\n' (UTF-8, NUL na konci, dlouhý seznam se zkrátí). Při chybě
+ * zapíše do `err` srozumitelný popis problému (poškozený archiv apod.). */
 int32_t sal_zip_probe_encryption(const char *path, SalZipEncryption *out,
-                                 char *plain_names, size_t plain_names_len);
+                                 char *plain_names, size_t plain_names_len,
+                                 char *err, size_t err_len);
 
 /* Vytvoření ZIP archivu z vybraných položek libovolného VFS, volitelně se
  * šifrováním (SAL_ZIP_ENC_*); password se u NONE ignoruje. */

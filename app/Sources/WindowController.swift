@@ -1077,13 +1077,50 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             runInTerminal("./" + shellQuote(item.name), in: parentPath(path))
             return
         }
-        withLocalFile(item, in: panel) { path in
-            if let archive = Vfs.openArchive(path: path) {
-                panel.navigate(Location(vfs: archive, path: "/"), nested: true, focus: item.name)
-            } else {
-                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        // ZIP, o kterém kontrola na pozadí už ví, že nejde přečíst: popis problému
+        // a nabídka hned, bez opakovaného (u velkého archivu pomalého) parsování.
+        if let problem = panel.encryptionInfo(for: item)?.problem, let path = panel.localPath(of: item.name) {
+            offerExternalUnzip(archivePath: path, name: item.name, problem: problem)
+            return
+        }
+        withLocalFile(item, in: panel) { [weak self] path in
+            do {
+                if let archive = try Vfs.openArchiveChecked(path: path) {
+                    panel.navigate(Location(vfs: archive, path: "/"), nested: true, focus: item.name)
+                } else {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                }
+            } catch {
+                // ZIP, který jádro nepřečte, se nepředá potichu Archivnímu nástroji
+                // (rozbaloval by bez dotazu a neviditelně) – popis problému a nabídka.
+                self?.offerExternalUnzip(archivePath: path, name: item.name, problem: error.localizedDescription)
             }
         }
+    }
+
+    /// ZIP, který MicroCommander nepřečte (poškozený, bez ZIP64…): ukáže popis
+    /// problému a nabídne rozbalení nástrojem macOS `ditto` (stejný jako
+    /// Archivní nástroj) do nové složky. Rozbaluje se ve vestavěném terminálu,
+    /// kde je vidět každý rozbalovaný soubor; cíl je v dotazu i v příkazu.
+    /// - Parameters:
+    ///   - archivePath: lokální cesta k archivu
+    ///   - name: jméno archivu pro text dotazu
+    ///   - problem: popis problému (od jádra)
+    private func offerExternalUnzip(archivePath: String, name: String, problem: String) {
+        // Cíl: nová složka pojmenovaná podle archivu v adresáři druhého panelu
+        // (je-li na lokálním disku), jinak vedle archivu; obsazené jméno dostane číslo.
+        let parent = inactivePanel.localDirectory ?? parentPath(archivePath)
+        let base = splitExtension(name).base
+        var destination = joinPath(parent, base)
+        var index = 2
+        while FileManager.default.fileExists(atPath: destination) {
+            destination = joinPath(parent, base + " " + String(index))
+            index += 1
+        }
+        let text = tr("„%@“ nejde otevřít:\n%@\n\nMůžete ho zkusit rozbalit nástrojem macOS (ditto, stejně jako Archivní nástroj) do nové složky:\n%@\n\nPrůběh – každý rozbalovaný soubor – uvidíte ve vestavěném terminálu; výsledek zkontrolujte.",
+                      name, problem, destination)
+        guard ask(title: tr("Archiv nejde otevřít"), text: text, buttons: [tr("Rozbalit v terminálu")]) == 0 else { return }
+        runInTerminal("ditto -V -x -k " + shellQuote(archivePath) + " " + shellQuote(destination), in: parent)
     }
 
     /// ⌘Enter: otevře položku výchozí aplikací macOS bez vstupu dovnitř –
@@ -1990,8 +2027,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         let panel = activePanel
         let target = inactivePanel
         guard let item = panel.currentItem, !item.isDir else { return }
-        guard let path = panel.localPath(of: item.name), let archive = Vfs.openArchive(path: path) else {
-            showAlert(title: tr("Rozbalit"), text: tr("„%@“ není podporovaný archiv (ZIP, TAR, TAR.GZ) na lokálním disku.", item.name))
+        // Archiv, který jádro nepřečte, dostane popis problému a nabídku rozbalit ho
+        // nástrojem macOS; soubor, který archivem není, jen hlášku.
+        let notSupported = tr("„%@“ není podporovaný archiv (ZIP, TAR, TAR.GZ) na lokálním disku.", item.name)
+        guard let path = panel.localPath(of: item.name) else {
+            showAlert(title: tr("Rozbalit"), text: notSupported)
+            return
+        }
+        let archive: Vfs
+        do {
+            guard let opened = try Vfs.openArchiveChecked(path: path) else {
+                showAlert(title: tr("Rozbalit"), text: notSupported)
+                return
+            }
+            archive = opened
+        } catch {
+            offerExternalUnzip(archivePath: path, name: item.name, problem: error.localizedDescription)
             return
         }
         guard target.location.vfs.writable else {

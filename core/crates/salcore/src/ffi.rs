@@ -266,13 +266,15 @@ pub unsafe extern "C" fn sal_open_local(root: *const c_char) -> *mut SalVfs {
 }
 
 /// # Safety
-/// `archive_path` je NULL nebo platný C řetězec.
+/// `archive_path` je NULL nebo platný C řetězec, `err` buffer délky `err_len` (nebo NULL).
 #[no_mangle]
-pub unsafe extern "C" fn sal_open_zip(archive_path: *const c_char) -> *mut SalVfs {
+pub unsafe extern "C" fn sal_open_zip(archive_path: *const c_char, err: *mut c_char, err_len: usize) -> *mut SalVfs {
     let Some(path) = opt_string(archive_path) else {
+        write_invalid_args(err, err_len, "sal_open_zip");
         return std::ptr::null_mut();
     };
-    handle_or_null(catch(|| ZipFs::open(Path::new(&path))), std::ptr::null_mut(), 0)
+    // Archiv, který nejde přečíst, vrací NULL a popis problému v `err`.
+    handle_or_null(catch(|| ZipFs::open(Path::new(&path))), err, err_len)
 }
 
 /// # Safety
@@ -856,11 +858,15 @@ pub unsafe extern "C" fn sal_zip_probe_encryption(
     out: *mut EncryptionSummary,
     plain_names: *mut c_char,
     plain_names_len: usize,
+    err: *mut c_char,
+    err_len: usize,
 ) -> i32 {
     let Some(path_str) = opt_string(path) else {
+        write_invalid_args(err, err_len, "sal_zip_probe_encryption");
         return crate::error::SAL_ERR_GENERIC;
     };
     if out.is_null() {
+        write_invalid_args(err, err_len, "sal_zip_probe_encryption");
         return crate::error::SAL_ERR_GENERIC;
     }
     // Poškozený nebo nečitelný archiv vrací jen kód chyby – UI odznak nezobrazí.
@@ -874,7 +880,11 @@ pub unsafe extern "C" fn sal_zip_probe_encryption(
             write_err(plain_names, plain_names_len, &names.join("\n"));
             crate::error::SAL_OK
         }
-        Err(error) => error.code(),
+        // Popis problému (poškozený archiv apod.) pro odznak „!“ v panelu.
+        Err(error) => {
+            write_err(err, err_len, &error.to_string());
+            error.code()
+        }
     }
 }
 

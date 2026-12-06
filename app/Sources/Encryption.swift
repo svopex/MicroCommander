@@ -6,7 +6,8 @@
 // disku, obrázek odznaku a popover s vysvětlením po kliknutí.
 // Červený odznak = slabá ochrana (ZipCrypto nebo jen část souborů šifrovaná),
 // zelený = všechny neprázdné soubory šifrované AES, šedý přeškrtnutý = ZIP
-// bez hesla (jen u souboru .zip, ne u položek uvnitř archivu).
+// bez hesla, oranžový vykřičník = ZIP nejde přečíst (poškozený, neúplný…);
+// poslední dva jen u souboru .zip, ne u položek uvnitř archivu.
 
 import AppKit
 import microcommander
@@ -26,6 +27,8 @@ struct EncryptionInfo: Equatable {
     var isArchive = false
     /// Příklady nešifrovaných souborů archivu (prvních několik cest, limit určuje jádro).
     var plainExamples: [String] = []
+    /// Popis problému archivu, který nejde přečíst (od jádra); nil = archiv je v pořádku.
+    var problem: String?
 
     /// Šifrování položky otevřeného archivu podle jejích příznaků.
     /// - Parameter item: položka výpisu; nil, pokud není šifrovaná
@@ -57,8 +60,17 @@ struct EncryptionInfo: Equatable {
         self.plainExamples = encryptedCount > 0 ? plainExamples : []
     }
 
+    /// Archiv, který nejde přečíst (poškozený, neúplný, nepodporovaný…).
+    /// - Parameter problem: popis problému od jádra
+    init(problem: String) {
+        self.problem = problem
+        isArchive = true
+    }
+
     /// Úroveň ochrany archivu či položky – rozhoduje o barvě odznaku a textech.
-    enum Protection {
+    enum Protection: Equatable {
+        /// Archiv nejde přečíst – šifrování neznámé (popis problému od jádra).
+        case unreadable(String)
         /// Žádný soubor není šifrovaný (archiv bez hesla).
         case none
         /// Aspoň jeden soubor je šifrovaný slabým ZipCrypto.
@@ -74,6 +86,7 @@ struct EncryptionInfo: Equatable {
 
     /// Úroveň ochrany podle počtů (ZipCrypto má přednost před částečným šifrováním).
     var protection: Protection {
+        if let problem { return .unreadable(problem) }
         if encryptedCount == 0 { return .none }
         if zipCrypto > 0 { return .zipCrypto }
         return plain > 0 ? .partial : .aes
@@ -88,6 +101,7 @@ struct EncryptionInfo: Equatable {
     /// Nadpis vysvětlení (a začátek tooltipu).
     var title: String {
         switch protection {
+        case .unreadable: return tr("Archiv nejde přečíst")
         case .none: return tr("Archiv není chráněný heslem")
         case .zipCrypto: return tr("Slabé šifrování ZipCrypto")
         case .partial: return tr("Archiv je šifrovaný jen částečně")
@@ -97,8 +111,10 @@ struct EncryptionInfo: Equatable {
 
     /// Krátký popis pro informační řádek pod panelem.
     var statusText: String {
-        if protection == .none {
-            return tr("nešifrováno (bez hesla)")
+        switch protection {
+        case .unreadable: return tr("archiv nejde přečíst")
+        case .none: return tr("nešifrováno (bez hesla)")
+        case .zipCrypto, .partial, .aes: break
         }
         var text = zipCrypto > 0 ? tr("šifrováno – ZipCrypto (slabé)") : tr("šifrováno – %@", aesName)
         // U částečně šifrovaného archivu i poměr šifrovaných souborů.
@@ -115,6 +131,10 @@ struct EncryptionInfo: Equatable {
 
     /// Odstavce vysvětlení v popoveru.
     var explanation: [String] {
+        // Archiv, který nejde přečíst: popis problému a co s ním.
+        if case .unreadable(let problem) = protection {
+            return [problem, tr("MicroCommander ho neotevře (Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu). Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.")]
+        }
         // Archiv bez hesla: jen upozornění, počet souborů a doporučení.
         if protection == .none {
             var paragraphs = [tr("Žádný soubor v archivu není šifrovaný – obsah přečte kdokoli, kdo archiv získá (např. z disku, zálohy nebo přílohy e-mailu).")]
@@ -157,7 +177,7 @@ struct EncryptionInfo: Equatable {
             paragraphs.append(tr("Soubory v archivu: %@.", counts.joined(separator: ", ")))
         }
         // Slabá ochrana (ZipCrypto nebo částečné šifrování) – doporučení přebalit.
-        if protection != .aes {
+        if protection == .zipCrypto || protection == .partial {
             paragraphs.append(tr("Doporučení: archiv rozbalte a znovu zabalte se šifrováním AES-256 (⌥F5)."))
         }
         return paragraphs
@@ -167,6 +187,7 @@ struct EncryptionInfo: Equatable {
     /// kruhu, u archivu bez hesla šedé přeškrtnuté.
     var badgeImage: NSImage {
         switch protection {
+        case .unreadable: return unreadableBadgeImage
         case .none: return unencryptedBadgeImage
         case .zipCrypto, .partial: return weakBadgeImage
         case .aes: return strongBadgeImage
@@ -177,14 +198,17 @@ struct EncryptionInfo: Equatable {
 /// Velikost odznaku v panelu (bod).
 let encryptionBadgeSize: CGFloat = 14
 
-/// Vykreslí odznak „C“ dané barvy (SF Symbol s paletou: písmeno bílé, kruh barevný).
+/// Vykreslí odznak ze SF Symbolu s paletou: znak bílý, podklad dané barvy.
 /// - Parameters:
-///   - color: barva kruhu
+///   - color: barva podkladu (kruh, trojúhelník)
 ///   - description: popis pro čtečku obrazovky
-private func makeBadgeImage(color: NSColor, description: String) -> NSImage {
-    let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+///   - symbolName: SF Symbol (výchozí „C“ v kruhu)
+///   - pointSize: velikost symbolu
+private func makeBadgeImage(color: NSColor, description: String,
+                            symbolName: String = "c.circle.fill", pointSize: CGFloat = 12) -> NSImage {
+    let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
         .applying(NSImage.SymbolConfiguration(paletteColors: [.white, color]))
-    let image = NSImage(systemSymbolName: "c.circle.fill", accessibilityDescription: description)?
+    let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: description)?
         .withSymbolConfiguration(configuration) ?? NSImage()
     image.isTemplate = false
     return image
@@ -214,6 +238,10 @@ private func makeUnencryptedBadgeImage() -> NSImage {
 private let weakBadgeImage = makeBadgeImage(color: .systemRed, description: tr("Šifrováno"))
 private let strongBadgeImage = makeBadgeImage(color: .systemGreen, description: tr("Šifrováno"))
 private let unencryptedBadgeImage = makeUnencryptedBadgeImage()
+
+/// Odznak archivu, který nejde přečíst: bílý vykřičník v oranžovém trojúhelníku.
+private let unreadableBadgeImage = makeBadgeImage(color: .systemOrange, description: tr("Archiv nejde přečíst"),
+                                                  symbolName: "exclamationmark.triangle.fill", pointSize: 11)
 
 /// Odznak v buňce tabulky: klik otevře vysvětlení a nepohne kurzorem panelu.
 final class EncryptionBadgeView: NSImageView {
@@ -308,7 +336,8 @@ func isZipArchiveName(_ name: String) -> Bool {
 
 /// Cache šifrování souborů .zip na lokálním disku (sdílená oběma panely).
 /// Záznam platí, dokud se nezmění velikost ani čas změny souboru; ukládají se
-/// i nešifrované a nečitelné archivy, aby se při obnovení výpisu nečetly znovu.
+/// i archivy bez hesla a nečitelné archivy (s popisem problému), aby se při
+/// obnovení výpisu nečetly znovu.
 /// Používá se z vláken na pozadí, přístup chrání zámek.
 final class ZipEncryptionCache {
     static let shared = ZipEncryptionCache()
@@ -317,7 +346,7 @@ final class ZipEncryptionCache {
     private struct Entry {
         let size: UInt64
         let mtime: Int64
-        let info: EncryptionInfo?
+        let info: EncryptionInfo
     }
 
     private var entries: [String: Entry] = [:]
@@ -330,29 +359,32 @@ final class ZipEncryptionCache {
     /// - Parameters:
     ///   - items: soubory .zip z výpisu
     ///   - directory: lokální cesta adresáře
-    /// - Returns: šifrování podle jména (i archivů bez hesla), bez nečitelných archivů
+    /// - Returns: šifrování podle jména (i archivů bez hesla a nečitelných archivů)
     func lookup(_ items: [Item], in directory: String) -> [String: EncryptionInfo] {
         let volumeIsLocal = (try? URL(fileURLWithPath: directory).resourceValues(forKeys: [.volumeIsLocalKey]))?
             .volumeIsLocal ?? false
         guard volumeIsLocal else { return [:] }
         var results: [String: EncryptionInfo] = [:]
         for item in items {
-            if let info = info(path: joinPath(directory, item.name), size: item.size, mtime: item.mtime) {
-                results[item.name] = info
-            }
+            results[item.name] = info(path: joinPath(directory, item.name), size: item.size, mtime: item.mtime)
         }
         return results
     }
 
     /// Šifrování jednoho archivu z cache, nebo zjištěné jádrem (a uložené).
-    private func info(path: String, size: UInt64, mtime: Int64) -> EncryptionInfo? {
+    private func info(path: String, size: UInt64, mtime: Int64) -> EncryptionInfo {
         lock.lock()
         let cached = entries[path]
         lock.unlock()
         if let cached, cached.size == size, cached.mtime == mtime {
             return cached.info
         }
-        let info = probeZipEncryption(path: path).map { EncryptionInfo(archive: $0.summary, plainExamples: $0.plainExamples) }
+        // Archiv, který nejde přečíst, dostane odznak „!“ s popisem problému od jádra.
+        let info: EncryptionInfo
+        switch probeZipEncryption(path: path) {
+        case .success(let probe): info = EncryptionInfo(archive: probe.summary, plainExamples: probe.plainExamples)
+        case .failure(let error): info = EncryptionInfo(problem: error.localizedDescription)
+        }
         lock.lock()
         defer { lock.unlock() }
         if entries.count >= Self.capacity { entries.removeAll() }

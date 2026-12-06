@@ -74,6 +74,11 @@ pub const EN: &[(&str, &str)] = &[
     ("Do otevřeného TAR archivu nelze zapisovat (jen pro čtení).", "Cannot write to an open TAR archive (read-only)."),
     ("Neplatná pozice v souboru archivu.", "Invalid position in the archive file."),
     ("Do otevřeného ZIP archivu nelze zapisovat (jen pro čtení).", "Cannot write to an open ZIP archive (read-only)."),
+    ("Archiv je větší než 4 GB, ale chybí mu záznamy ZIP64, které ZIP od této velikosti vyžaduje – program, který ho vytvořil, je nezapsal. Počty a pozice položek v archivu jsou proto uříznuté.", "The archive is larger than 4 GB but lacks the ZIP64 records that ZIP requires from this size on – the program that created it did not write them. Item counts and positions in the archive are therefore truncated."),
+    ("Archiv je rozdělený na více dílů (.z01, .z02…) – takový archiv MicroCommander neotevře.", "The archive is split into multiple parts (.z01, .z02…) – MicroCommander cannot open such an archive."),
+    ("Chybí nebo je poškozený konec archivu (centrální adresář) – soubor je nejspíš neúplný (přerušené stahování či kopírování), nebo to není ZIP.", "The end of the archive (central directory) is missing or damaged – the file is probably incomplete (interrupted download or copy), or it is not a ZIP."),
+    ("Archiv používá nepodporovanou funkci ZIP ({}).", "The archive uses an unsupported ZIP feature ({})."),
+    ("Struktura archivu je poškozená ({}).", "The archive structure is damaged ({})."),
     ("Z otevřeného ZIP archivu nelze mazat (jen pro čtení).", "Cannot delete from an open ZIP archive (read-only)."),
     ("V otevřeném ZIP archivu nelze přejmenovávat (jen pro čtení).", "Cannot rename in an open ZIP archive (read-only)."),
 ];
