@@ -124,21 +124,27 @@ fn entry_encryption<R: Read>(file: &ZipFile<'_, R>) -> ItemEncryption {
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct EncryptionSummary {
-    /// Nešifrované neprázdné soubory. Prázdné se nepočítají: nemají co
-    /// chránit a některé programy je nešifrují ani v zaheslovaném archivu.
+    /// Nešifrované neprázdné soubory (bez symbolických odkazů). Prázdné se
+    /// nepočítají: nemají co chránit a některé programy je nešifrují ani
+    /// v zaheslovaném archivu.
     pub plain: u32,
     pub zipcrypto: u32,
     pub aes128: u32,
     pub aes192: u32,
     pub aes256: u32,
+    /// Nešifrované symbolické odkazy. Do `plain` se nepočítají: položka odkazu
+    /// obsahuje jen cestu k cíli, ne data, a programy (např. libarchive) je
+    /// nešifrují ani v zaheslovaném archivu – archiv by byl zbytečně „částečně šifrovaný“.
+    pub symlinks: u32,
 }
 
 impl EncryptionSummary {
-    /// Započte jeden soubor archivu.
+    /// Započte jeden soubor archivu (položku, která není adresářem).
     /// - Returns: true, pokud se soubor započetl jako nešifrovaný (`plain`)
-    fn add(&mut self, encryption: ItemEncryption, size: u64) -> bool {
-        match encryption {
-            ItemEncryption::None if size > 0 => {
+    fn add<R: Read>(&mut self, file: &ZipFile<'_, R>) -> bool {
+        match entry_encryption(file) {
+            ItemEncryption::None if file.is_symlink() => self.symlinks += 1,
+            ItemEncryption::None if file.size() > 0 => {
                 self.plain += 1;
                 return true;
             }
@@ -177,7 +183,7 @@ pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
         }
         // Započtený nešifrovaný soubor je i příkladem pro vysvětlení u částečně
         // šifrovaného archivu (prvních PLAIN_EXAMPLES_LIMIT).
-        let counted_plain = probe.summary.add(entry_encryption(&file), file.size());
+        let counted_plain = probe.summary.add(&file);
         if counted_plain && probe.plain_examples.len() < PLAIN_EXAMPLES_LIMIT {
             probe.plain_examples.push(canonical_entry_name(file.name()));
         }
@@ -493,6 +499,7 @@ mod tests {
         writer.write_all(b"obsah").unwrap();
         writer.start_file("empty.txt", plain).unwrap();
         writer.add_directory("pod", plain).unwrap();
+        writer.add_symlink("odkaz", "plain.txt", plain).unwrap();
         writer.finish().unwrap();
 
         let vfs = ZipFs::open(&zip_path).unwrap();
@@ -506,7 +513,8 @@ mod tests {
         assert_eq!(encryption_of("pod"), ItemEncryption::None);
 
         let probe = probe_encryption(&zip_path).unwrap();
-        assert_eq!(probe.summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1 });
+        // Nešifrovaný symbolický odkaz se počítá zvlášť, ne mezi nešifrované soubory.
+        assert_eq!(probe.summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1, symlinks: 1 });
         assert_eq!(probe.plain_examples, vec!["plain.txt".to_string()]);
         fs::remove_dir_all(&base).unwrap();
     }

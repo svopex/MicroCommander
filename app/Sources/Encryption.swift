@@ -19,6 +19,8 @@ struct EncryptionInfo: Equatable {
     var aes128: UInt32 = 0
     var aes192: UInt32 = 0
     var aes256: UInt32 = 0
+    /// Nešifrované symbolické odkazy (jen u celého archivu; slabou ochranu nezakládají).
+    var symlinks: UInt32 = 0
     /// Popisuje celý archiv, ne jednu položku uvnitř archivu.
     var isArchive = false
     /// Příklady nešifrovaných souborů archivu (prvních několik cest, limit určuje jádro).
@@ -48,6 +50,7 @@ struct EncryptionInfo: Equatable {
         aes128 = summary.aes128
         aes192 = summary.aes192
         aes256 = summary.aes256
+        symlinks = summary.symlinks
         isArchive = true
         guard encryptedCount > 0 else { return nil }
     }
@@ -110,6 +113,10 @@ struct EncryptionInfo: Equatable {
         }
         if zipCrypto == 0 {
             paragraphs.append(tr("%@ je silné šifrování (WinZip AES); bezpečnost závisí na síle hesla.", aesName))
+        }
+        // Nešifrované odkazy prozradí jen cíl, proto odznak nezčervená – jen se uvedou.
+        if symlinks > 0 {
+            paragraphs.append(tr("Symbolické odkazy (%@×) nejsou šifrované – prozradí ale jen cestu, kam odkaz vede, ne obsah souborů.", String(symlinks)))
         }
         paragraphs.append(tr("Jména souborů, velikosti a data změn zůstávají viditelná i bez hesla."))
         // Počty souborů podle metody mají smysl jen u celého archivu.

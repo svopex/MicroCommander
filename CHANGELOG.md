@@ -2,7 +2,7 @@
 
 ## Připravovaná verze
 
-- Šifrované ZIP archivy mají za jménem odznak „C“ – v adresáři u souboru .zip i u položek uvnitř archivu: červený = slabé šifrování ZipCrypto nebo jen část souborů šifrovaná, zelený = AES (128/192/256). Klik na odznak ukáže vysvětlení (u částečně šifrovaného archivu i příklady nešifrovaných souborů), informační řádek uvádí metodu šifrování. Na síťových svazcích se šifrování souborů .zip nezjišťuje.
+- Šifrované ZIP archivy mají za jménem odznak „C“ – v adresáři u souboru .zip i u položek uvnitř archivu: červený = slabé šifrování ZipCrypto nebo jen část souborů šifrovaná, zelený = AES (128/192/256); nešifrované symbolické odkazy (obsahují jen cíl odkazu) odznak nezčervenají. Klik na odznak ukáže vysvětlení (u částečně šifrovaného archivu i příklady nešifrovaných souborů), informační řádek uvádí metodu šifrování. Na síťových svazcích se šifrování souborů .zip nezjišťuje.
 
 ## 0.5.0 – 2026-12-04
 

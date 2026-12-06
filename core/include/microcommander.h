@@ -84,7 +84,7 @@ typedef struct {
 } SalItem;
 
 /* Souhrn šifrování souborů ZIP archivu (sal_zip_probe_encryption): počty
- * souborů podle metody; plain = nešifrované neprázdné soubory.
+ * souborů podle metody; plain = nešifrované neprázdné soubory bez odkazů.
  * Odpovídá EncryptionSummary v zipfs.rs. */
 typedef struct {
     uint32_t plain;
@@ -92,6 +92,7 @@ typedef struct {
     uint32_t aes128;
     uint32_t aes192;
     uint32_t aes256;
+    uint32_t symlinks; /* nešifrované symbolické odkazy (nepočítají se do plain) */
 } SalZipEncryption;
 
 /* Hlášení průběhu operace; návrat 0 zruší operaci, nenulová pokračuje. Může být NULL. */

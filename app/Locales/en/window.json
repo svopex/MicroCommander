@@ -201,5 +201,6 @@
   "Soubory v archivu: %@.": "Files in the archive: %@.",
   "Doporučení: archiv rozbalte a znovu zabalte se šifrováním AES-256 (⌥F5).": "Recommendation: extract the archive and pack it again with AES-256 encryption (⌥F5).",
   "Nešifrované soubory, například:": "Unencrypted files, for example:",
-  "… a dalších %@": "… and %@ more"
+  "… a dalších %@": "… and %@ more",
+  "Symbolické odkazy (%@×) nejsou šifrované – prozradí ale jen cestu, kam odkaz vede, ne obsah souborů.": "Symbolic links (%@×) are not encrypted – but they reveal only the path the link points to, not the content of files."
 }
