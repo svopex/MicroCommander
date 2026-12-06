@@ -1,5 +1,9 @@
 # Historie změn
 
+## 0.7.0 – 2026-12-06
+
+- Zabalit do ZIP (⌥F5): zaškrtávátko „Zobrazit heslo“ ukáže zadané heslo i jeho potvrzení čitelně (aktivní jen se šifrováním).
+
 ## 0.6.0 – 2026-12-06
 
 - ZIP, který nejde přečíst (poškozený, neúplný, nad 4 GB bez záznamů ZIP64, rozdělený na díly…), má za jménem oranžový vykřičník s popisem problému. Enter ani ⌥F6 ho už nepředají potichu Archivnímu nástroji: ukážou popis problému a nabídnou rozbalení nástrojem ditto do nové složky ve vestavěném terminálu, kde je vidět každý rozbalovaný soubor.

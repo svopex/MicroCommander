@@ -588,8 +588,8 @@ final class UISelfTest {
                 return
             }
             self.check(field.stringValue == packArchive, "⌥F5: výchozí cíl je protější panel (\(field.stringValue))")
-            // Pořadí Tabu: pole cesty → Procházet… → Šifrování → (hesla jsou bez
-            // šifrování vypnutá) → Přesunout → Zabalit → Zrušit → zpět na pole.
+            // Pořadí Tabu: pole cesty → Procházet… → Šifrování → (hesla a Zobrazit
+            // heslo jsou bez šifrování vypnuté) → Přesunout → Zabalit → Zrušit → zpět na pole.
             window.recalculateKeyViewLoop()
             var chain: [String] = []
             var view: NSView? = field
@@ -605,9 +605,11 @@ final class UISelfTest {
             } while view != nil && view !== field && chain.count < 12
             self.check(chain == ["pole", "Procházet…", "popup", "checkbox", "Zabalit", "Zrušit"],
                        "⌥F5: Tab prochází všechny volby i tlačítka (\(chain))")
-            // Checkbox přesunu (DialogButton je také KeyLoopButton – vynechat).
-            self.allSubviews(of: options).first { $0 is KeyLoopButton && !($0 is DialogButton) }
-                .flatMap { $0 as? NSButton }?.state = .on
+            // Checkbox přesunu podle identifikátoru (Zobrazit heslo je také KeyLoopButton).
+            let moveCheckbox = self.allSubviews(of: options).lazy.compactMap { $0 as? NSButton }
+                .first { $0.identifier == PackOptionsView.moveCheckboxID }
+            self.check(moveCheckbox != nil, "⌥F5: dialog má checkbox Přesunout do archivu")
+            moveCheckbox?.state = .on
             field.stringValue = self.root + "/dst/pk"
             self.key(KeyCode.returnKey, "\r")
         }))

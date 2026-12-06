@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 – 2026-12-06
+
+- Pack to ZIP (⌥F5): a “Show password” checkbox shows the entered password and its confirmation as plain text (enabled only with encryption).
+
 ## 0.6.0 – 2026-12-06
 
 - A ZIP that cannot be read (damaged, incomplete, over 4 GB without ZIP64 records, split into parts…) shows an orange exclamation mark after its name with a description of the problem. Enter and ⌥F6 no longer silently hand it to Archive Utility: they show the problem and offer extraction with ditto into a new folder in the built-in terminal, where every extracted file is listed.

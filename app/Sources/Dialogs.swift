@@ -968,22 +968,94 @@ extension NSWindow {
 /// mezerník ho stiskne jako každé tlačítko.
 final class DialogButton: KeyLoopButton {}
 
+/// Pole pro heslo, které jde přepnout na čitelný text („Zobrazit heslo“).
+/// Na stejném místě leží NSSecureTextField a obyčejné NSTextField; viditelné
+/// je vždy jen jedno (skryté Tab přeskočí) a při přepnutí se text i fokus
+/// přenesou do druhého pole.
+final class RevealablePasswordField: NSView {
+    private let secureField = NSSecureTextField()
+    private let plainField = NSTextField()
+
+    /// Právě viditelné pole (z něj se čte zadaný text).
+    private var activeField: NSTextField { isRevealed ? plainField : secureField }
+
+    /// Zadané heslo (z právě viditelného pole).
+    var stringValue: String { activeField.stringValue }
+
+    /// Nastaví zástupný text obou polí.
+    func setPlaceholder(_ placeholder: String) {
+        secureField.placeholderString = placeholder
+        plainField.placeholderString = placeholder
+    }
+
+    /// Zapne/vypne obě varianty pole.
+    func setEnabled(_ enabled: Bool) {
+        secureField.isEnabled = enabled
+        plainField.isEnabled = enabled
+    }
+
+    /// Heslo je vidět jako čitelný text. Při přepnutí se text přenese do
+    /// nově viditelného pole; mělo-li fokus původní pole, dostane ho nové
+    /// s kurzorem na konci textu.
+    var isRevealed = false {
+        didSet {
+            guard isRevealed != oldValue else { return }
+            let oldField = isRevealed ? secureField : plainField
+            let newField = activeField
+            newField.stringValue = oldField.stringValue
+            // Editor (field editor) má jen pole, které se právě edituje = má fokus.
+            let hadFocus = oldField.currentEditor() != nil
+            newField.isHidden = false
+            oldField.isHidden = true
+            if hadFocus, window?.makeFirstResponder(newField) == true {
+                newField.currentEditor()?.selectedRange = NSRange(location: (newField.stringValue as NSString).length, length: 0)
+            }
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        plainField.isHidden = true
+        // Obě pole vyplní celý pohled; výšku určí jejich vlastní velikost.
+        for field in [secureField, plainField] {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(field)
+            NSLayoutConstraint.activate([
+                field.topAnchor.constraint(equalTo: topAnchor),
+                field.bottomAnchor.constraint(equalTo: bottomAnchor),
+                field.leadingAnchor.constraint(equalTo: leadingAnchor),
+                field.trailingAnchor.constraint(equalTo: trailingAnchor),
+            ])
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError(tr("Není podporováno"))
+    }
+}
+
 /// Volby v dialogu „Zabalit do ZIP“ (pod polem s cílovou cestou):
 /// tlačítko Procházet…, šifrování (žádné / AES-256 / ZipCrypto), heslo a jeho
-/// potvrzení a přesun do archivu (po zabalení smazat originály).
+/// potvrzení (s volbou Zobrazit heslo) a přesun do archivu (po zabalení
+/// smazat originály).
 /// Všechny prvky jsou dosažitelné Tabem (KeyLoop*/DialogButton).
 final class PackOptionsView: NSView {
-    // Popup a checkbox jsou v pořadí Tabu vždy (Procházet… → Šifrování →
-    // Heslo → Potvrzení → Přesunout do archivu, Shift+Tab obráceně).
+    // Popup a checkbox přesunu jsou v pořadí Tabu vždy (Procházet… →
+    // Šifrování → Heslo → Potvrzení → Zobrazit heslo → Přesunout do archivu,
+    // Shift+Tab obráceně); hesla a Zobrazit heslo jen se šifrováním.
     private let browseButton = DialogButton(title: tr("Procházet…"), target: nil, action: nil)
     private let methodPopup = KeyLoopPopUpButton(frame: .zero, pullsDown: false)
-    private let passwordField = NSSecureTextField()
-    private let confirmField = NSSecureTextField()
+    private let passwordField = RevealablePasswordField()
+    private let confirmField = RevealablePasswordField()
+    private let revealCheckbox = KeyLoopButton(checkboxWithTitle: tr("Zobrazit heslo"), target: nil, action: nil)
     private let moveCheckbox = KeyLoopButton(checkboxWithTitle: tr("Přesunout do archivu (originály smazat)"), target: nil, action: nil)
     private let noteLabel = NSTextField(wrappingLabelWithString: "")
     /// Skutečné cesty balených položek – archiv při přesunu nesmí ležet uvnitř
     /// některé z nich (smazal by se spolu s originály).
     private let sourcePaths: [String]
+
+    /// Identifikátor checkboxu „Přesunout do archivu“ (hledá ho self-test).
+    static let moveCheckboxID = NSUserInterfaceItemIdentifier("packMoveToArchive")
 
     /// Tlačítko Procházet… (volající vybere adresář a doplní cestu do dialogu).
     var onBrowse: (() -> Void)?
@@ -1006,15 +1078,19 @@ final class PackOptionsView: NSView {
     init(canMove: Bool, sourcePaths: [String]) {
         self.sourcePaths = sourcePaths
         // Šířku určí dialog při umístění, rozhoduje jen výška.
-        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 168))
+        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 192))
         browseButton.target = self
         browseButton.action = #selector(browseClicked(_:))
         methodPopup.addItems(withTitles: [tr("Bez šifrování"), tr("AES-256 (doporučeno)"), tr("ZipCrypto (slabé, kompatibilní)")])
         methodPopup.target = self
         methodPopup.action = #selector(methodChanged(_:))
-        passwordField.placeholderString = tr("heslo")
-        confirmField.placeholderString = tr("heslo znovu")
+        passwordField.setPlaceholder(tr("heslo"))
+        confirmField.setPlaceholder(tr("heslo znovu"))
+        revealCheckbox.target = self
+        revealCheckbox.action = #selector(revealChanged(_:))
         moveCheckbox.isEnabled = canMove
+        // Stálý identifikátor, podle kterého checkbox najde self-test.
+        moveCheckbox.identifier = PackOptionsView.moveCheckboxID
         noteLabel.font = NSFont.systemFont(ofSize: 11)
         noteLabel.textColor = .secondaryLabelColor
 
@@ -1024,6 +1100,7 @@ final class PackOptionsView: NSView {
             [NSTextField(labelWithString: tr("Šifrování:")), methodPopup],
             [NSTextField(labelWithString: tr("Heslo:")), passwordField],
             [NSTextField(labelWithString: tr("Potvrzení:")), confirmField],
+            [NSGridCell.emptyContentView, revealCheckbox],
             [NSGridCell.emptyContentView, moveCheckbox],
         ])
         grid.column(at: 0).xPlacement = .trailing
@@ -1057,11 +1134,21 @@ final class PackOptionsView: NSView {
         onBrowse?()
     }
 
-    /// Hesla jsou aktivní jen se šifrováním; poznámka popisuje kompatibilitu režimu.
+    /// Zobrazit heslo: obě pole přepne mezi skrytým a čitelným textem.
+    @objc private func revealChanged(_ sender: Any?) {
+        let revealed = revealCheckbox.state == .on
+        passwordField.isRevealed = revealed
+        confirmField.isRevealed = revealed
+    }
+
+    /// Hesla (i Zobrazit heslo) jsou aktivní jen se šifrováním; poznámka
+    /// popisuje kompatibilitu režimu.
     @objc private func methodChanged(_ sender: Any?) {
         let index = methodPopup.indexOfSelectedItem
-        passwordField.isEnabled = index != 0
-        confirmField.isEnabled = index != 0
+        let encrypted = index != 0
+        passwordField.setEnabled(encrypted)
+        confirmField.setEnabled(encrypted)
+        revealCheckbox.isEnabled = encrypted
         switch index {
         case 1:
             noteLabel.stringValue = tr("WinZip AES-256: otevře 7-Zip, WinZip, Salamander, Keka. Vestavěná Archivační utilita macOS AES neumí.")

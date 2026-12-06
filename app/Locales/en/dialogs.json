@@ -74,6 +74,7 @@
   "ZipCrypto (slabé, kompatibilní)": "ZipCrypto (weak, compatible)",
   "heslo": "password",
   "heslo znovu": "password again",
+  "Zobrazit heslo": "Show password",
   "Šifrování:": "Encryption:",
   "Potvrzení:": "Confirm:",
   "WinZip AES-256: otevře 7-Zip, WinZip, Salamander, Keka. Vestavěná Archivační utilita macOS AES neumí.": "WinZip AES-256: opens in 7-Zip, WinZip, Salamander, Keka. The built-in macOS Archive Utility does not support AES.",
