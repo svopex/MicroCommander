@@ -51,6 +51,44 @@ pub const ITEM_FLAG_HIDDEN: u32 = 4;
 pub const ITEM_FLAG_READONLY: u32 = 8;
 /// Položka archivu je zašifrovaná (ZipCrypto nebo AES).
 pub const ITEM_FLAG_ENCRYPTED: u32 = 16;
+/// Metoda šifrování položky archivu jako 3bitové pole od bitu 5:
+/// `(flags >> ITEM_ENCRYPTION_SHIFT) & ITEM_ENCRYPTION_MASK` je kód metody
+/// (0 = nešifrováno, 1 = ZipCrypto, 2/3/4 = AES-128/192/256).
+pub const ITEM_ENCRYPTION_SHIFT: u32 = 5;
+pub const ITEM_ENCRYPTION_MASK: u32 = 0x7;
+
+/// Šifrování položky archivu; metoda rozhoduje, jak silná ochrana je.
+/// Hodnota varianty je kód metody v příznacích (viz `ITEM_ENCRYPTION_SHIFT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ItemEncryption {
+    /// Nešifrovaná položka.
+    #[default]
+    None = 0,
+    /// Tradiční ZipCrypto – prolomitelné útokem se známým otevřeným textem.
+    ZipCrypto = 1,
+    /// WinZip AES s klíčem 128 bitů.
+    Aes128 = 2,
+    /// WinZip AES s klíčem 192 bitů.
+    Aes192 = 3,
+    /// WinZip AES s klíčem 256 bitů.
+    Aes256 = 4,
+}
+
+impl ItemEncryption {
+    /// Je položka zašifrovaná (libovolnou metodou)?
+    pub fn is_encrypted(self) -> bool {
+        self != ItemEncryption::None
+    }
+
+    /// Příznaky pro FFI: obecný příznak šifrování a kód metody v jeho poli.
+    pub fn flags(self) -> u32 {
+        if self.is_encrypted() {
+            ITEM_FLAG_ENCRYPTED | (self as u32) << ITEM_ENCRYPTION_SHIFT
+        } else {
+            0
+        }
+    }
+}
 
 /// Jedna položka výpisu adresáře – obdoba CFileData z původního
 /// Salamandera, zjednodušená na data dostupná ze všech VFS.
@@ -68,8 +106,8 @@ pub struct VfsItem {
     pub hidden: bool,
     /// Položka jen pro čtení.
     pub readonly: bool,
-    /// Zašifrovaná položka archivu (čtení vyžaduje heslo).
-    pub encrypted: bool,
+    /// Šifrování položky archivu (čtení šifrované položky vyžaduje heslo).
+    pub encryption: ItemEncryption,
     /// Symbolický odkaz, jehož cílem je adresář (jen u `kind == Link`).
     /// Druh zůstává Link, takže operace (kopie, přesun, mazání) dál pracují
     /// s odkazem samotným; příznak slouží jen výpisu a navigaci v UI
@@ -95,10 +133,7 @@ impl VfsItem {
         if self.readonly {
             flags |= ITEM_FLAG_READONLY;
         }
-        if self.encrypted {
-            flags |= ITEM_FLAG_ENCRYPTED;
-        }
-        flags
+        flags | self.encryption.flags()
     }
 }
 

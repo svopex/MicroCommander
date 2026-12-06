@@ -48,6 +48,15 @@ extern "C" {
 #define SAL_FLAG_HIDDEN 4
 #define SAL_FLAG_READONLY 8
 #define SAL_FLAG_ENCRYPTED 16 /* zašifrovaná položka archivu */
+/* Metoda šifrování položky archivu: (flags >> SAL_ENC_SHIFT) & SAL_ENC_MASK
+ * je jeden z kódů SAL_ENC_* (u šifrované položky spolu se SAL_FLAG_ENCRYPTED). */
+#define SAL_ENC_SHIFT 5
+#define SAL_ENC_MASK 0x7
+#define SAL_ENC_NONE 0
+#define SAL_ENC_ZIPCRYPTO 1 /* tradiční ZipCrypto – slabé */
+#define SAL_ENC_AES128 2
+#define SAL_ENC_AES192 3
+#define SAL_ENC_AES256 4
 
 /* Šifrování při vytváření ZIP (sal_pack_zip). */
 #define SAL_ZIP_ENC_NONE 0
@@ -73,6 +82,17 @@ typedef struct {
     int64_t mtime; /* unixové sekundy UTC */
     uint32_t flags;
 } SalItem;
+
+/* Souhrn šifrování souborů ZIP archivu (sal_zip_probe_encryption): počty
+ * souborů podle metody; plain = nešifrované neprázdné soubory.
+ * Odpovídá EncryptionSummary v zipfs.rs. */
+typedef struct {
+    uint32_t plain;
+    uint32_t zipcrypto;
+    uint32_t aes128;
+    uint32_t aes192;
+    uint32_t aes256;
+} SalZipEncryption;
 
 /* Hlášení průběhu operace; návrat 0 zruší operaci, nenulová pokračuje. Může být NULL. */
 typedef struct {
@@ -196,6 +216,11 @@ int32_t sal_find_ex(SalVfs *vfs, const char *root, const char *mask, uint32_t fl
 /* Detekce archivu podle obsahu souboru: 0 = není, SAL_VFS_ZIP, SAL_VFS_TAR
  * (TAR i TAR.GZ; samostatný gzip bez TAR uvnitř archiv není). */
 int32_t sal_probe_archive(const char *path);
+
+/* Šifrování souborů ZIP archivu na lokálním disku bez jeho otevření
+ * (čte jen centrální adresář a hlavičky položek). Vrací SAL_OK a vyplní
+ * `out`, u poškozeného či nečitelného archivu záporný kód chyby. */
+int32_t sal_zip_probe_encryption(const char *path, SalZipEncryption *out);
 
 /* Vytvoření ZIP archivu z vybraných položek libovolného VFS, volitelně se
  * šifrováním (SAL_ZIP_ENC_*); password se u NONE ignoruje. */

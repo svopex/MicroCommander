@@ -164,6 +164,20 @@ func run() throws {
     expect(aesVfs.hasEncrypted, "AES ZIP hlásí šifrované položky")
     let aesItems = try aesVfs.list("/pod")
     expect(aesItems.first?.isEncrypted == true, "položka pod/b.txt má příznak šifrování")
+    expect(aesItems.first?.encryptionMethod == SAL_ENC_AES256, "položka pod/b.txt má příznak AES-256")
+    // Šifrování souboru .zip bez otevření archivu (odznak v panelu): AES-256 i ZipCrypto.
+    let aesSummary = probeZipEncryption(path: aesPath)
+    expect(aesSummary?.aes256 == 2 && aesSummary?.plain == 0 && aesSummary?.zipcrypto == 0,
+           "sal_zip_probe_encryption hlásí 2 soubory AES-256")
+    let zipCryptoPath = base + "/stare.zip"
+    try corePackZip(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: zipCryptoPath,
+                    encryption: .zipCrypto("stare"), state: state)
+    let zipCryptoSummary = probeZipEncryption(path: zipCryptoPath)
+    expect(zipCryptoSummary?.zipcrypto == 2 && zipCryptoSummary?.aes256 == 0,
+           "sal_zip_probe_encryption hlásí 2 soubory ZipCrypto")
+    let zipCryptoItems = try Vfs.openZip(path: zipCryptoPath)?.list("/pod") ?? []
+    expect(zipCryptoItems.first?.encryptionMethod == SAL_ENC_ZIPCRYPTO, "položka ZipCrypto archivu má příznak ZipCrypto")
+    expect(probeZipEncryption(path: srcDir + "/a.txt") == nil, "sal_zip_probe_encryption odmítne soubor, který není ZIP")
     let aesOut = base + "/aes-out"
     try FileManager.default.createDirectory(atPath: aesOut, withIntermediateDirectories: true)
     // Cíl přes VFS celého disku (aesOut je absolutní cesta).
@@ -198,8 +212,10 @@ func run() throws {
         let content = try? String(contentsOfFile: external + "/pod/b.txt", encoding: .utf8)
         expect(process.terminationStatus == 0 && content == "obsah b", "bsdtar (libarchive) rozbalil AES-256 archiv")
 
-        // Opačný směr: archiv zašifrovaný libarchive (AES-256 i ZipCrypto) čte naše jádro.
-        for (method, label) in [("aes256", "AES-256"), ("traditional", "ZipCrypto")] {
+        // Opačný směr: archiv zašifrovaný libarchive (AES-256, AES-128 i ZipCrypto) čte naše jádro.
+        let methods: [(String, String, KeyPath<SalZipEncryption, UInt32>)] =
+            [("aes256", "AES-256", \.aes256), ("aes128", "AES-128", \.aes128), ("traditional", "ZipCrypto", \.zipcrypto)]
+        for (method, label, count) in methods {
             let foreign = base + "/foreign-\(method).zip"
             let create = Process()
             create.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
@@ -218,6 +234,8 @@ func run() throws {
                          overwrite: .overwrite, state: ProgressState())
             let text = try? String(contentsOfFile: out + "/a.txt", encoding: .utf8)
             expect(foreignVfs.hasEncrypted && text == "obsah a", "jádro přečetlo \(label) archiv z bsdtar")
+            // Metodu šifrování cizího archivu jádro rozliší stejně jako u vlastního.
+            expect(probeZipEncryption(path: foreign)?[keyPath: count] == 1, "sal_zip_probe_encryption pozná \(label) archiv z bsdtar")
         }
     }
 

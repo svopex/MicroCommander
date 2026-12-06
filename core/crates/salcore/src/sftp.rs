@@ -23,7 +23,7 @@ use ssh2::{File as SshFile, FileStat, OpenFlags, OpenType, Session, Sftp};
 
 use crate::error::{SalError, SalResult};
 use crate::vfs::{
-    join_path, remote_path, split_path, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream,
+    join_path, remote_path, split_path, ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream,
     VfsWriteStream,
 };
 
@@ -306,7 +306,7 @@ fn stat_to_item(name: &str, stat: &FileStat) -> Option<VfsItem> {
         hidden: name.starts_with('.'),
         // Jen pro čtení = právo zápisu nemá vlastník, skupina ani ostatní.
         readonly: mode & 0o222 == 0,
-        encrypted: false,
+        encryption: ItemEncryption::None,
         link_to_dir: false,
     })
 }

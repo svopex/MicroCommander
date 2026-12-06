@@ -456,6 +456,17 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         refreshAppearance()
     }
 
+    /// Změnilo se zjištěné šifrování archivů: ve Stručném režimu mřížka znovu
+    /// změří šířky sloupců (odznak prodlužuje jméno), jinak stačí překreslit řádky.
+    /// - Parameter indexes: řádky, u nichž se šifrování změnilo
+    func encryptionInfoChanged(_ indexes: [Int]) {
+        if viewMode == .brief {
+            gridView.remeasureNames()
+        } else {
+            refreshRows(indexes)
+        }
+    }
+
     /// Překreslí jen dané řádky (pohyb kurzoru, označení jedné položky).
     func refreshRows(_ indexes: [Int]) {
         let valid = indexes.filter { $0 >= 0 && $0 < panel.rows.count }
@@ -568,6 +579,8 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         case ColumnID.name:
             text = entry.baseName
             cell.iconView?.image = icon(for: entry)
+            // Odznak „C“ za jménem šifrovaného archivu či položky; klik ukáže vysvětlení.
+            cell.setEncryptionBadge(entry.isParent ? nil : panel.encryptionInfo(for: item))
         case ColumnID.ext:
             text = entry.ext
         case ColumnID.type:
@@ -674,10 +687,14 @@ private let parentIcon: NSImage? = {
     return image
 }()
 
-/// Buňka tabulky: volitelná ikona + text.
+/// Buňka tabulky: volitelná ikona + text, ve sloupci Jméno i odznak šifrování.
 final class FileCellView: NSTableCellView {
     let textLabel = NSTextField(labelWithString: "")
     private(set) var iconView: NSImageView?
+    /// Odznak „C“ hned za textem (jen sloupec Jméno, vytváří se až při potřebě).
+    private var badgeView: EncryptionBadgeView?
+    /// Vazby odznaku – aktivní jen při zobrazeném odznaku, jinak text sahá až k okraji.
+    private var badgeConstraints: [NSLayoutConstraint] = []
 
     init(withIcon: Bool, identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -687,10 +704,13 @@ final class FileCellView: NSTableCellView {
         textLabel.translatesAutoresizingMaskIntoConstraints = false
         textLabel.cell?.truncatesLastVisibleLine = true
         addSubview(textLabel)
-        var constraints = [
-            textLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
-            textLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ]
+        // Ve sloupci Jméno je text jen tak široký jako jméno (za ním může být
+        // odznak), nejvýš po okraj buňky; ostatní sloupce vyplňuje celé
+        // (zarovnání vpravo u velikosti).
+        let textTrailing = withIcon
+            ? textLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2)
+            : textLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+        var constraints = [textTrailing, textLabel.centerYAnchor.constraint(equalTo: centerYAnchor)]
         // Sloupec jména má ikonu vlevo od textu.
         if withIcon {
             let image = NSImageView()
@@ -714,6 +734,39 @@ final class FileCellView: NSTableCellView {
 
     required init?(coder: NSCoder) {
         fatalError(tr("Není podporováno"))
+    }
+
+    /// Zobrazí nebo skryje odznak šifrování za textem (klik na něj ukáže
+    /// vysvětlení). Dlouhé jméno se zkrátí, odznak zůstává vždy vidět.
+    /// - Parameter info: šifrování položky, nil = bez odznaku
+    func setEncryptionBadge(_ info: EncryptionInfo?) {
+        guard let info else {
+            badgeView?.isHidden = true
+            NSLayoutConstraint.deactivate(badgeConstraints)
+            return
+        }
+        let badge = badgeView ?? makeBadgeView()
+        badge.info = info
+        badge.isHidden = false
+        NSLayoutConstraint.activate(badgeConstraints)
+    }
+
+    /// Vytvoří odznak a jeho vazby (hned za textem, nejvýš po okraj buňky).
+    private func makeBadgeView() -> EncryptionBadgeView {
+        let badge = EncryptionBadgeView()
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.imageScaling = .scaleProportionallyDown
+        badge.setAccessibilityRole(.button)
+        addSubview(badge)
+        badgeView = badge
+        badgeConstraints = [
+            badge.leadingAnchor.constraint(equalTo: textLabel.trailingAnchor, constant: 3),
+            badge.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
+            badge.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badge.widthAnchor.constraint(equalToConstant: encryptionBadgeSize),
+            badge.heightAnchor.constraint(equalToConstant: encryptionBadgeSize),
+        ]
+        return badge
     }
 }
 

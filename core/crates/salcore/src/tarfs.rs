@@ -23,7 +23,7 @@ use flate2::read::GzDecoder;
 
 use crate::archive::{self, canonical_entry_name};
 use crate::error::{SalError, SalResult};
-use crate::vfs::{Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
+use crate::vfs::{ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
 
 /// Velikost jedné TAR hlavičky a zarovnání datových bloků.
 const TAR_BLOCK: u64 = 512;
@@ -674,7 +674,7 @@ impl Vfs for TarFs {
             kind: entry.kind,
             hidden: name.starts_with('.'),
             readonly: true,
-            encrypted: false,
+            encryption: ItemEncryption::None,
             link_to_dir: false,
         }))
     }

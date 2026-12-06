@@ -35,7 +35,7 @@ use suppaftp::Status;
 use crate::error::{SalError, SalResult};
 use crate::vfs::{
     civil_to_unix, join_path, normalize_vfs_path, remote_path, split_path, system_time_to_unix, Vfs,
-    VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream,
+    ItemEncryption, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream,
 };
 
 /// Kolik volných spojení si pool nechává (další se po použití zavřou).
@@ -358,7 +358,7 @@ fn list_item(name: &str, kind: VfsItemKind, size: u64, mtime: i64) -> Option<Vfs
         kind,
         hidden: name.starts_with('.'),
         readonly: false,
-        encrypted: false,
+        encryption: ItemEncryption::None,
         link_to_dir: false,
     })
 }

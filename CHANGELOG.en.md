@@ -1,5 +1,9 @@
 # Changelog
 
+## Upcoming version
+
+- Encrypted ZIP archives show a “C” badge after the name – for .zip files in a folder and for items inside an archive: red = weak ZipCrypto encryption or only some files encrypted, green = AES (128/192/256). Clicking the badge shows an explanation; the info line names the encryption method. Encryption of .zip files is not checked on network volumes.
+
 ## 0.5.0 – 2026-12-04
 
 - Drive menu: a volume whose root is the target of a symbolic link in the home folder (e.g. ~/DataDisk → /Volumes/DataDisk) opens via the link path – “..” then leads to the home folder; the link path is shown in the menu and in Edit Drive Menu.

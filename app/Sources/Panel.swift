@@ -136,6 +136,13 @@ final class PanelController: NSObject {
     private(set) var marked: Set<String> = []
     /// Spočítané velikosti adresářů (⌥F10) podle jména; platí do změny adresáře.
     private var dirSizes: [String: UInt64] = [:]
+    /// Šifrování souborů .zip v aktuálním lokálním adresáři podle jména
+    /// (zjišťuje se na pozadí po načtení výpisu, viz probeZipEncryption).
+    private var zipEncryption: [String: EncryptionInfo] = [:]
+    /// Pořadí zjišťování šifrování – použije se jen výsledek toho posledního.
+    private var zipProbeGeneration = 0
+    /// Nejvyšší počet souborů .zip, jejichž šifrování se v jednom adresáři zjišťuje.
+    private static let zipProbeLimit = 500
     /// Řazení.
     private(set) var sortKey: SortKey = .name
     private(set) var sortAscending = true
@@ -396,6 +403,9 @@ final class PanelController: NSObject {
                     // Spočítané velikosti adresářů zůstávají jen při obnovení téhož
                     // adresáře a jen u jmen, která stále existují.
                     self.dirSizes = sameLocation ? self.dirSizes.filter { names.contains($0.key) } : [:]
+                    // Šifrování archivů z jiného adresáře neplatí; při obnovení téhož
+                    // zůstává do nového zjištění (odznaky neblikají).
+                    if !sameLocation { self.zipEncryption = [:] }
                     // Tiché obnovení kurzor nevnucuje: uživatel jím během načítání
                     // mohl pohnout, platí jeho aktuální poloha.
                     if !silent { self.pendingFocus = focusName }
@@ -408,6 +418,7 @@ final class PanelController: NSObject {
                     self.watchDirectory(vfs.realPath(path))
                     self.rebuildRows(keepFocus: true, scrollToCursor: !silent)
                     self.delegate?.panelDidReload(self)
+                    self.probeZipEncryption(listed, vfs: vfs, path: path)
                 case .failure where silent:
                     // Adresář mezitím zmizel nebo nejde přečíst: výpis zůstane a chybu
                     // ohlásí až příští běžné načtení, které také znovu naváže sledování.
@@ -547,6 +558,52 @@ final class PanelController: NSObject {
             view?.refreshRows([index])
             // Stavový řádek pod kurzorem ukazuje velikost také.
             if index == cursor { delegate?.panelStateChanged(self) }
+        }
+    }
+
+    /// Šifrování položky pro odznak „C“: položka otevřeného archivu podle
+    /// příznaků, soubor .zip na lokálním disku podle zjištění na pozadí.
+    /// - Parameter item: položka výpisu
+    /// - Returns: nil = nešifrováno (nebo ještě nezjištěno)
+    func encryptionInfo(for item: Item) -> EncryptionInfo? {
+        EncryptionInfo(item: item) ?? zipEncryption[item.name]
+    }
+
+    /// Zjistí na pozadí šifrování souborů .zip v právě načteném adresáři
+    /// (jen lokální disk, nejvýš `zipProbeLimit` archivů) a překreslí řádky,
+    /// u nichž se výsledek změnil.
+    /// - Parameters:
+    ///   - listed: načtený výpis
+    ///   - vfs: VFS výpisu
+    ///   - path: cesta výpisu ve VFS
+    private func probeZipEncryption(_ listed: [Item], vfs: Vfs, path: String) {
+        zipProbeGeneration += 1
+        let generation = zipProbeGeneration
+        let candidates = Array(listed.lazy.filter { !$0.isDir && isZipArchiveName($0.name) }.prefix(Self.zipProbeLimit))
+        guard let directory = vfs.realPath(path), !candidates.isEmpty else {
+            applyZipEncryption([:])
+            return
+        }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let results = ZipEncryptionCache.shared.lookup(candidates, in: directory)
+            DispatchQueue.main.async {
+                // Výsledek pro starší výpis nebo jiný adresář se zahodí.
+                guard let self, generation == self.zipProbeGeneration,
+                      self.loadedVfs === vfs, self.loadedPath == path else { return }
+                self.applyZipEncryption(results)
+            }
+        }
+    }
+
+    /// Uloží zjištěné šifrování archivů a překreslí jen změněné řádky
+    /// (a informační řádek, je-li změněná položka pod kurzorem).
+    private func applyZipEncryption(_ results: [String: EncryptionInfo]) {
+        let changed = Set(results.keys).union(zipEncryption.keys).filter { results[$0] != zipEncryption[$0] }
+        guard !changed.isEmpty else { return }
+        zipEncryption = results
+        view?.encryptionInfoChanged(changed.compactMap(rowIndex(named:)))
+        if let name = currentRow?.item.name, changed.contains(name) {
+            delegate?.panelStateChanged(self)
         }
     }
 

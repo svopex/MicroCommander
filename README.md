@@ -49,7 +49,8 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   režimy Stručný, Podrobný, Ikony, Miniatury, Dlaždice a Typy, skryté soubory,
   rychlé hledání psaním, historie, automatické obnovení po změně zvenku, víc oken.
 - **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ (jen čtení,
-  i zaheslované ZIP AES/ZipCrypto), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
+  i zaheslované ZIP AES/ZipCrypto; odznak „C“ za jménem šifrovaného ZIPu či položky:
+  červený = ZipCrypto nebo jen část šifrovaná, zelený = AES, klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
   sdílené složky sítě Windows (SMB, připojené systémově do `/Volumes`).
   Kopírování, přesun a mazání fungují mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,
@@ -150,7 +151,7 @@ core/  salcore (Rust)    – veškerá logika: VFS, operace, hledání, archivy,
   panely, `WindowController.swift` okno a příkazy, `Dialogs.swift` dialogy a nabídka
   disků, `TerminalPane.swift` terminál, `FindWindow.swift` hledání, `Settings.swift`,
   `KeyBindings.swift`, `ColorScheme.swift`, `Servers.swift`, `Network.swift`, `Places.swift`, `Bars.swift`,
-  `Attributes.swift`, `Permissions.swift`, `DriveInfo.swift`, `OccupiedSpace.swift`,
+  `Attributes.swift`, `Encryption.swift`, `Permissions.swift`, `DriveInfo.swift`, `OccupiedSpace.swift`,
   `Localization.swift`, `About.swift`, `Changelog.swift`, `SelfTest.swift`, `main.swift`.
 - **Další:** `tests/` (smoke test FFI, SFTP test), `tools/` (ikona, kontrola překladů,
   screenshot pro web), `fetch-samandarin.sh` stáhne původní Windows zdrojáky do

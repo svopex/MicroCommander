@@ -562,8 +562,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             parts.append([item.isReadonly ? "R" : "", item.isHidden ? "H" : "", item.isLink ? "L" : "",
                           item.isEncrypted ? "E" : ""].joined())
         }
-        if item.isEncrypted {
-            parts.append(tr("šifrováno"))
+        // Šifrování položky archivu i souboru .zip (metoda, případně poměr souborů).
+        if let encryption = panel.encryptionInfo(for: item) {
+            parts.append(encryption.statusText)
         }
         return parts.joined(separator: ", ")
     }

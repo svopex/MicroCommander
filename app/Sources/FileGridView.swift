@@ -81,6 +81,8 @@ final class FileGridView: NSView {
     /// Stručný režim: celkový vodorovný okraj buňky kolem jména (ikona vlevo,
     /// mezera vpravo) – relayout i nameRect musí počítat se stejnou hodnotou.
     private static let briefNameMargin: CGFloat = 28
+    /// Místo pro odznak šifrování za jménem ve Stručném režimu (mezera + odznak).
+    private static let badgeSpace: CGFloat = encryptionBadgeSize + 3
     /// Miniatury podle cesty (načítané asynchronně přes Quick Look).
     private var thumbnails: [String: NSImage] = [:]
     private var pendingThumbnails: Set<String> = []
@@ -118,7 +120,11 @@ final class FileGridView: NSView {
             if measuredGeneration != owner.panel.rowsGeneration {
                 measuredGeneration = owner.panel.rowsGeneration
                 let attributes: [NSAttributedString.Key: Any] = [.font: boldListFont]
-                nameWidths = rows.map { ceil(($0.item.name as NSString).size(withAttributes: attributes).width) }
+                // Jméno s odznakem šifrování je o odznak delší.
+                nameWidths = rows.map { row in
+                    ceil((row.item.name as NSString).size(withAttributes: attributes).width)
+                        + (encryptionInfo(for: row) == nil ? 0 : Self.badgeSpace)
+                }
             }
             rowHeight = 17
             // Překryvný vodorovný posuvník leží přes spodek obsahu – místo pro něj
@@ -203,6 +209,60 @@ final class FileGridView: NSView {
             return NSRect(x: cell.minX + 24, y: cell.minY + 1,
                           width: cell.width - Self.briefNameMargin, height: 15)
         }
+    }
+
+    /// Šifrování položky pro odznak („..“ nikdy).
+    private func encryptionInfo(for row: Row) -> EncryptionInfo? {
+        row.isParent ? nil : owner?.panel.encryptionInfo(for: row.item)
+    }
+
+    /// Odznak šifrování v buňce: obdélník podle režimu a šifrování položky;
+    /// nil = položka bez odznaku. Stručný: hned za jménem (dlouhé jméno se
+    /// zkrátí), ostatní: přes pravý dolní roh ikony. Kreslení i klik počítají
+    /// se stejným obdélníkem.
+    /// - Parameters:
+    ///   - index: index položky
+    ///   - font: písmo jména (označená položka je tučně, jméno je pak delší)
+    private func badge(for index: Int, font: NSFont) -> (rect: NSRect, info: EncryptionInfo)? {
+        guard let owner, index < owner.panel.rows.count,
+              let info = encryptionInfo(for: owner.panel.rows[index]) else { return nil }
+        let size = encryptionBadgeSize
+        if mode == .brief {
+            let name = nameRect(for: index)
+            let textWidth = ceil((owner.panel.rows[index].item.name as NSString).size(withAttributes: [.font: font]).width)
+            let x = name.minX + min(textWidth, name.width - Self.badgeSpace) + 3
+            let y = rect(for: index).minY + (rowHeight - size) / 2
+            return (NSRect(x: x, y: y, width: size, height: size), info)
+        }
+        // Odznak přesahuje roh ikony o 3 body, aby ikonu nezakrýval celý.
+        let icon = iconRect(for: index)
+        return (NSRect(x: icon.maxX - size + 3, y: icon.maxY - size + 3, width: size, height: size), info)
+    }
+
+    /// Plocha ikony v buňce podle režimu (Stručný 16 px, Ikony 32 px,
+    /// Miniatury 92 px, Dlaždice 40 px) – kreslení i odznak šifrování.
+    private func iconRect(for index: Int) -> NSRect {
+        let cell = rect(for: index)
+        switch mode {
+        case .icons, .thumbnails:
+            let side: CGFloat = mode == .icons ? 32 : 92
+            return NSRect(x: cell.midX - side / 2, y: cell.minY + 4, width: side, height: side)
+        case .tiles:
+            return NSRect(x: cell.minX + 6, y: cell.minY + 6, width: 40, height: 40)
+        default:
+            return NSRect(x: cell.minX + 4, y: cell.minY + 0.5, width: 16, height: 16)
+        }
+    }
+
+    /// Písmo jména položky (označená tučně) – stejné pro kreslení i klik na odznak.
+    private func nameFont(for index: Int) -> NSFont {
+        owner?.panel.isMarked(row: index) == true ? boldListFont : listFont
+    }
+
+    /// Po změně zjištěného šifrování znovu změří jména (Stručný režim) a překreslí.
+    func remeasureNames() {
+        measuredGeneration = -1
+        relayout()
     }
 
     /// Index položky pod bodem (nil = prázdné místo).
@@ -325,30 +385,31 @@ final class FileGridView: NSView {
                                 hidden: row.item.isHidden && !row.isParent)
         // Druhotný text: na kurzoru ztlumená barva jména, jinak barva skrytých položek.
         let secondary = onCursor && active ? color.withAlphaComponent(0.8) : colors.hiddenText
-        let font = marked ? boldListFont : listFont
+        let font = nameFont(for: index)
         let image = owner?.icon(for: row)
+        let badge = badge(for: index, font: font)
 
         switch mode {
         case .brief:
             // Ikona 16 px + jméno na jednom řádku.
-            image?.draw(in: NSRect(x: cell.minX + 4, y: cell.minY + 0.5, width: 16, height: 16),
-                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            drawText(row.item.name, in: nameRect(for: index), font: font, color: color, alignment: .left)
+            image?.draw(in: iconRect(for: index), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            // Jméno s odznakem končí před odznakem.
+            var name = nameRect(for: index)
+            if badge != nil { name.size.width -= Self.badgeSpace }
+            drawText(row.item.name, in: name, font: font, color: color, alignment: .left)
         case .icons, .thumbnails:
             // Velká ikona / miniatura nahoře, jméno pod ní na střed (dva řádky).
-            let side: CGFloat = mode == .icons ? 32 : 92
             var picture = image
             if mode == .thumbnails, !row.isParent, !row.item.isDir, let thumbnail = thumbnail(for: row) {
                 picture = thumbnail
             }
-            let imageRect = fitted(picture?.size ?? NSSize(width: side, height: side),
-                                   in: NSRect(x: cell.midX - side / 2, y: cell.minY + 4, width: side, height: side))
+            let iconArea = iconRect(for: index)
+            let imageRect = fitted(picture?.size ?? iconArea.size, in: iconArea)
             picture?.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             drawText(row.item.name, in: nameRect(for: index), font: font, color: color, alignment: .center, lines: 2)
         case .tiles:
             // Ikona 40 px vlevo, vpravo jméno, typ a velikost/datum.
-            image?.draw(in: NSRect(x: cell.minX + 6, y: cell.minY + 6, width: 40, height: 40),
-                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            image?.draw(in: iconRect(for: index), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             let textX = cell.minX + 52
             let width = cell.width - 58
             drawText(row.item.name, in: nameRect(for: index), font: font, color: color, alignment: .left)
@@ -364,6 +425,9 @@ final class FileGridView: NSView {
             }
         default:
             break
+        }
+        if let badge {
+            badge.info.badgeImage.draw(in: badge.rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
     }
 
@@ -453,7 +517,13 @@ final class FileGridView: NSView {
     private var dragStart = PanelDragStart()
 
     override func mouseDown(with event: NSEvent) {
-        let index = index(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        let index = index(at: point)
+        // Klik na odznak šifrování ukáže vysvětlení a kurzorem nepohne.
+        if let index, let badge = badge(for: index, font: nameFont(for: index)), badge.rect.contains(point) {
+            EncryptionPopover.show(badge.info, relativeTo: badge.rect, of: self)
+            return
+        }
         dragStart.begin(index: index, event: event)
         owner?.handleClick(index: index, event: event, anchor: &anchorRow, in: self)
     }

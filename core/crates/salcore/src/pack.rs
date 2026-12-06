@@ -224,7 +224,7 @@ mod tests {
         // Výpis funguje bez hesla a hlásí šifrované položky.
         let items = zip.list("/pod").unwrap();
         assert_eq!(items[0].name, "b.txt");
-        assert!(items[0].encrypted);
+        assert_eq!(items[0].encryption, crate::vfs::ItemEncryption::Aes256);
         assert_eq!(items[0].size, 13);
 
         // Bez hesla → PasswordRequired, chybné heslo → InvalidPassword, správné → obsah.
@@ -247,6 +247,7 @@ mod tests {
         let dest = pack_with(&base, &PackEncryption::ZipCrypto("stare".to_string()));
         let zip = ZipFs::open(&dest).unwrap();
         assert!(zip.has_encrypted());
+        assert_eq!(zip.list("/pod").unwrap()[0].encryption, crate::vfs::ItemEncryption::ZipCrypto);
         assert_eq!(read_all(&zip, "/a.txt").unwrap_err(), SalError::PasswordRequired);
         zip.set_password(Some("stare"));
         assert_eq!(read_all(&zip, "/a.txt").unwrap(), "obsah a");

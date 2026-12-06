@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{SalError, SalResult};
 use crate::vfs::{
-    join_path, normalize_vfs_path, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream,
+    join_path, normalize_vfs_path, ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream,
     VfsWriteStream,
 };
 
@@ -109,7 +109,7 @@ fn metadata_to_item(name: &str, metadata: &Metadata) -> VfsItem {
         },
         hidden,
         readonly: metadata.permissions().readonly(),
-        encrypted: false,
+        encryption: ItemEncryption::None,
         link_to_dir: false,
     }
 }

@@ -17,7 +17,7 @@ use std::path::Path;
 
 use crate::error::SalResult;
 use crate::tarfs::{probe_tar_format, TarFs};
-use crate::vfs::{normalize_vfs_path, Vfs, VfsItem, VfsItemKind, VfsKind};
+use crate::vfs::{normalize_vfs_path, ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind};
 use crate::zipfs::ZipFs;
 
 /// Přípony, podle kterých hledání v archivech vybírá soubory k otevření
@@ -130,7 +130,7 @@ pub(crate) fn list_dir<T>(
                     kind: VfsItemKind::Dir,
                     hidden: dir_name.starts_with('.'),
                     readonly: true,
-                    encrypted: false,
+                    encryption: ItemEncryption::None,
                     link_to_dir: false,
                 });
             }
@@ -193,7 +193,7 @@ mod tests {
             kind: if *size == 0 { VfsItemKind::Dir } else { VfsItemKind::File },
             hidden: false,
             readonly: true,
-            encrypted: false,
+            encryption: ItemEncryption::None,
             link_to_dir: false,
         };
         let root: Vec<(String, VfsItemKind)> =

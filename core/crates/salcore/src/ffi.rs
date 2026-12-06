@@ -27,7 +27,7 @@ use crate::pack::{pack_zip, PackEncryption};
 use crate::sftp::{SftpAuth, SftpFs};
 use crate::tarfs::TarFs;
 use crate::vfs::{Vfs, VfsItem};
-use crate::zipfs::ZipFs;
+use crate::zipfs::{EncryptionSummary, ZipFs};
 use crate::ftp::FtpFs;
 
 // ---------------------------------------------------------------------------
@@ -845,6 +845,26 @@ pub unsafe extern "C" fn sal_probe_archive(path: *const c_char) -> i32 {
         return 0;
     };
     crate::archive::probe_archive(Path::new(&path_str)).map_or(0, |kind| kind.as_i32())
+}
+
+/// # Safety
+/// `path` platný C řetězec, `out` ukazatel na zapisovatelnou strukturu (nebo NULL).
+#[no_mangle]
+pub unsafe extern "C" fn sal_zip_probe_encryption(path: *const c_char, out: *mut EncryptionSummary) -> i32 {
+    let Some(path_str) = opt_string(path) else {
+        return crate::error::SAL_ERR_GENERIC;
+    };
+    if out.is_null() {
+        return crate::error::SAL_ERR_GENERIC;
+    }
+    // Poškozený nebo nečitelný archiv vrací jen kód chyby – UI odznak nezobrazí.
+    match catch(|| crate::zipfs::probe_encryption(Path::new(&path_str))) {
+        Ok(summary) => {
+            *out = summary;
+            crate::error::SAL_OK
+        }
+        Err(error) => error.code(),
+    }
 }
 
 /// # Safety

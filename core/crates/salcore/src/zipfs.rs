@@ -29,7 +29,7 @@ use zip::result::ZipError;
 
 use crate::archive::{self, canonical_entry_name};
 use crate::error::{SalError, SalResult};
-use crate::vfs::{civil_to_unix, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
+use crate::vfs::{civil_to_unix, ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
 
 // Konverze chyb ZIP archivu na jednotný typ jádra; chybějící položka se
 // hlásí jako NotFound (UI podle ní reaguje), zbylé jako text IO chyby.
@@ -77,6 +77,92 @@ impl Seek for SharedFile {
     }
 }
 
+/// Identifikátor extra pole WinZip AES v hlavičce položky ZIP.
+const AES_EXTRA_FIELD_ID: u16 = 0x9901;
+
+/// Najde v extra polích položky pole WinZip AES a vrátí bajt síly klíče
+/// (1 = AES-128, 2 = AES-192, 3 = AES-256).
+///
+/// Extra pole jsou za sebou jdoucí záznamy `id: u16, délka: u16, data`
+/// (little endian); data pole AES mají 7 bajtů: verze dodavatele (u16),
+/// značka „AE“ (u16), síla klíče (u8) a skutečná kompresní metoda (u16).
+/// Poškozený záznam (délka za koncem dat) hledání ukončí.
+fn aes_strength(extra: &[u8]) -> Option<u8> {
+    let mut rest = extra;
+    while rest.len() >= 4 {
+        let id = u16::from_le_bytes([rest[0], rest[1]]);
+        let len = usize::from(u16::from_le_bytes([rest[2], rest[3]]));
+        let data = rest.get(4..4 + len)?;
+        if id == AES_EXTRA_FIELD_ID && len >= 7 {
+            return Some(data[4]);
+        }
+        rest = &rest[4 + len..];
+    }
+    None
+}
+
+/// Metoda šifrování položky podle metadat z centrálního adresáře.
+///
+/// Šifrovaná položka s extra polem WinZip AES je AES dané síly, šifrovaná
+/// položka bez něj je tradiční ZipCrypto (silné šifrování PKWARE SES je
+/// vzácné a crate `zip` ho stejně neumí, proto se samostatně nerozlišuje).
+fn entry_encryption<R: Read>(file: &ZipFile<'_, R>) -> ItemEncryption {
+    if !file.encrypted() {
+        return ItemEncryption::None;
+    }
+    match file.extra_data().and_then(aes_strength) {
+        Some(1) => ItemEncryption::Aes128,
+        Some(2) => ItemEncryption::Aes192,
+        Some(3) => ItemEncryption::Aes256,
+        _ => ItemEncryption::ZipCrypto,
+    }
+}
+
+/// Souhrn šifrování souborů ZIP archivu (podklad pro odznak v panelu).
+/// Počítají se jen soubory, adresáře šifrované nebývají. Rozložení odpovídá
+/// SalZipEncryption v microcommander.h (FFI ho předává beze změny).
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EncryptionSummary {
+    /// Nešifrované neprázdné soubory. Prázdné se nepočítají: nemají co
+    /// chránit a některé programy je nešifrují ani v zaheslovaném archivu.
+    pub plain: u32,
+    pub zipcrypto: u32,
+    pub aes128: u32,
+    pub aes192: u32,
+    pub aes256: u32,
+}
+
+impl EncryptionSummary {
+    /// Započte jeden soubor archivu.
+    fn add(&mut self, encryption: ItemEncryption, size: u64) {
+        match encryption {
+            ItemEncryption::None if size > 0 => self.plain += 1,
+            ItemEncryption::None => {}
+            ItemEncryption::ZipCrypto => self.zipcrypto += 1,
+            ItemEncryption::Aes128 => self.aes128 += 1,
+            ItemEncryption::Aes192 => self.aes192 += 1,
+            ItemEncryption::Aes256 => self.aes256 += 1,
+        }
+    }
+}
+
+/// Zjistí šifrování souborů ZIP archivu bez jeho otevření jako VFS
+/// (pro odznak u souboru .zip ve výpisu lokálního adresáře).
+///
+/// Čte jen centrální adresář a lokální hlavičky položek, obsah souborů ne.
+pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionSummary> {
+    let mut archive = ZipArchive::new(File::open(archive_path)?)?;
+    let mut summary = EncryptionSummary::default();
+    for archive_index in 0..archive.len() {
+        let file = archive.by_index_raw(archive_index)?;
+        if !file.is_dir() {
+            summary.add(entry_encryption(&file), file.size());
+        }
+    }
+    Ok(summary)
+}
+
 /// Jedna položka indexu archivu (metadata z centrálního adresáře).
 struct ZipIndexEntry {
     /// Pořadové číslo položky v archivu – podle něj se otevírá obsah
@@ -85,8 +171,8 @@ struct ZipIndexEntry {
     size: u64,
     mtime: i64,
     kind: VfsItemKind,
-    /// Položka je zašifrovaná (ZipCrypto nebo AES).
-    encrypted: bool,
+    /// Šifrování položky (ZipCrypto nebo AES dané síly).
+    encryption: ItemEncryption,
 }
 
 /// VFS nad ZIP archivem na disku.
@@ -121,14 +207,14 @@ impl ZipFs {
             }
             // Adresář má v archivu jméno zakončené lomítkem a nenese data.
             let is_dir = file.is_dir();
-            let encrypted = file.encrypted() && !is_dir;
-            any_encrypted |= encrypted;
+            let encryption = if is_dir { ItemEncryption::None } else { entry_encryption(&file) };
+            any_encrypted |= encryption.is_encrypted();
             let entry = ZipIndexEntry {
                 archive_index,
                 size: if is_dir { 0 } else { file.size() },
                 mtime: zip_time_to_unix(file.last_modified().unwrap_or_default()),
                 kind: if is_dir { VfsItemKind::Dir } else { VfsItemKind::File },
-                encrypted,
+                encryption,
             };
             // U duplicitních jmen platí poslední záznam (jako při rozbalování).
             index.insert(name, entry);
@@ -232,7 +318,7 @@ impl Vfs for ZipFs {
             kind: entry.kind,
             hidden: name.starts_with('.'),
             readonly: true,
-            encrypted: entry.encrypted,
+            encryption: entry.encryption,
             link_to_dir: false,
         }))
     }
@@ -246,7 +332,7 @@ impl Vfs for ZipFs {
         Ok(Box::new(ZipReadStream::open(
             self.archive.clone(),
             entry.archive_index,
-            entry.encrypted,
+            entry.encryption.is_encrypted(),
             password.as_deref(),
         )?))
     }
@@ -360,6 +446,58 @@ mod tests {
             assert_eq!(content, expected);
         }
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Metoda šifrování se rozliší podle extra pole AES (ZipCrypto, AES-128,
+    /// AES-256) a souhrn archivu započte i nešifrované soubory; prázdný
+    /// nešifrovaný soubor se do nešifrovaných nepočítá.
+    #[test]
+    fn test_zip_encryption_methods() {
+        let base = std::env::temp_dir().join(format!("salcore-zipenc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let zip_path = base.join("mix.zip");
+        let mut writer = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        // ZipCrypto zpřístupňuje crate `zip` jen přes rozšíření FileOptionsExt.
+        use zip::unstable::write::FileOptionsExt;
+        let plain: zip::write::SimpleFileOptions = Default::default();
+        writer.start_file("zc.txt", plain.with_deprecated_encryption(b"heslo")).unwrap();
+        writer.write_all(b"obsah zc").unwrap();
+        writer.start_file("aes128.txt", plain.with_aes_encryption(zip::AesMode::Aes128, "heslo")).unwrap();
+        writer.write_all(b"obsah 128").unwrap();
+        writer.start_file("aes256.txt", plain.with_aes_encryption(zip::AesMode::Aes256, "heslo")).unwrap();
+        writer.write_all(b"obsah 256").unwrap();
+        writer.start_file("plain.txt", plain).unwrap();
+        writer.write_all(b"obsah").unwrap();
+        writer.start_file("empty.txt", plain).unwrap();
+        writer.add_directory("pod", plain).unwrap();
+        writer.finish().unwrap();
+
+        let vfs = ZipFs::open(&zip_path).unwrap();
+        let encryption_of = |name: &str| {
+            vfs.list("/").unwrap().into_iter().find(|item| item.name == name).unwrap().encryption
+        };
+        assert_eq!(encryption_of("zc.txt"), ItemEncryption::ZipCrypto);
+        assert_eq!(encryption_of("aes128.txt"), ItemEncryption::Aes128);
+        assert_eq!(encryption_of("aes256.txt"), ItemEncryption::Aes256);
+        assert_eq!(encryption_of("plain.txt"), ItemEncryption::None);
+        assert_eq!(encryption_of("pod"), ItemEncryption::None);
+
+        let summary = probe_encryption(&zip_path).unwrap();
+        assert_eq!(summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1 });
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Hledání pole AES v extra polích přeskočí cizí pole a přežije poškozená data.
+    #[test]
+    fn test_aes_strength_parsing() {
+        // Pole 0x5455 (časová razítka, 5 bajtů) a za ním pole AES se silou 2.
+        let extra = [0x55, 0x54, 5, 0, 1, 2, 3, 4, 5, 0x01, 0x99, 7, 0, 2, 0, b'A', b'E', 2, 8, 0];
+        assert_eq!(aes_strength(&extra), Some(2));
+        // Bez pole AES, s délkou za koncem dat a prázdná data.
+        assert_eq!(aes_strength(&extra[..9]), None);
+        assert_eq!(aes_strength(&[0x01, 0x99, 50, 0, 1]), None);
+        assert_eq!(aes_strength(&[]), None);
     }
 
     #[test]

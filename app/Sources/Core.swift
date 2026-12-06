@@ -30,6 +30,12 @@ let SAL_FLAG_LINK: UInt32 = 2
 let SAL_FLAG_HIDDEN: UInt32 = 4
 let SAL_FLAG_READONLY: UInt32 = 8
 let SAL_FLAG_ENCRYPTED: UInt32 = 16
+let SAL_ENC_SHIFT: UInt32 = 5
+let SAL_ENC_MASK: UInt32 = 0x7
+let SAL_ENC_ZIPCRYPTO: UInt32 = 1
+let SAL_ENC_AES128: UInt32 = 2
+let SAL_ENC_AES192: UInt32 = 3
+let SAL_ENC_AES256: UInt32 = 4
 let SAL_OVERWRITE_ASK: Int32 = 0
 let SAL_OVERWRITE_OVERWRITE: Int32 = 1
 let SAL_OVERWRITE_SKIP: Int32 = 2
@@ -89,6 +95,8 @@ struct Item: Equatable {
     var isHidden: Bool { flags & SAL_FLAG_HIDDEN != 0 }
     var isReadonly: Bool { flags & SAL_FLAG_READONLY != 0 }
     var isEncrypted: Bool { flags & SAL_FLAG_ENCRYPTED != 0 }
+    /// Kód metody šifrování (SAL_ENC_*), 0 = nešifrováno.
+    var encryptionMethod: UInt32 { (flags >> SAL_ENC_SHIFT) & SAL_ENC_MASK }
 }
 
 /// Chyba jádra: numerický kód + text.
@@ -829,6 +837,15 @@ func coreMaskSelect(mask: String, names: [String]) throws -> [Bool] {
 /// Vrací SAL_VFS_ZIP / SAL_VFS_TAR / 0.
 func probeArchive(path: String) -> Int32 {
     path.withCString { sal_probe_archive($0) }
+}
+
+/// Šifrování souborů ZIP archivu na lokálním disku (čte jen centrální adresář).
+/// - Parameter path: lokální cesta k archivu
+/// - Returns: počty souborů podle metody šifrování; nil = poškozený či nečitelný archiv
+func probeZipEncryption(path: String) -> SalZipEncryption? {
+    var summary = SalZipEncryption()
+    let code = path.withCString { sal_zip_probe_encryption($0, &summary) }
+    return code == SAL_OK ? summary : nil
 }
 
 /// Formátuje velikost do lidsky čitelné podoby (B/KB/MB/GB…).
