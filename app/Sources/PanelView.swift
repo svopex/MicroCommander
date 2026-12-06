@@ -456,15 +456,11 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         refreshAppearance()
     }
 
-    /// Změnilo se zjištěné šifrování archivů: ve Stručném režimu mřížka znovu
-    /// změří šířky sloupců (odznak prodlužuje jméno), jinak stačí překreslit řádky.
+    /// Změnilo se zjištěné šifrování archivů: stačí překreslit dotčené řádky
+    /// (místo pro odznak ve Stručném režimu mřížka vyhradila předem).
     /// - Parameter indexes: řádky, u nichž se šifrování změnilo
     func encryptionInfoChanged(_ indexes: [Int]) {
-        if viewMode == .brief {
-            gridView.remeasureNames()
-        } else {
-            refreshRows(indexes)
-        }
+        refreshRows(indexes)
     }
 
     /// Překreslí jen dané řádky (pohyb kurzoru, označení jedné položky).

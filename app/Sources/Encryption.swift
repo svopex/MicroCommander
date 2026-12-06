@@ -5,7 +5,8 @@
 // (ZipCrypto / AES), cache zjištěného šifrování souborů .zip na lokálním
 // disku, obrázek odznaku a popover s vysvětlením po kliknutí.
 // Červený odznak = slabá ochrana (ZipCrypto nebo jen část souborů šifrovaná),
-// zelený = všechny neprázdné soubory šifrované AES.
+// zelený = všechny neprázdné soubory šifrované AES, šedý přeškrtnutý = ZIP
+// bez hesla (jen u souboru .zip, ne u položek uvnitř archivu).
 
 import AppKit
 import microcommander
@@ -39,12 +40,11 @@ struct EncryptionInfo: Equatable {
         }
     }
 
-    /// Šifrování celého archivu podle souhrnu z jádra.
+    /// Šifrování celého archivu podle souhrnu z jádra (i archivu bez hesla).
     /// - Parameters:
-    ///   - summary: výsledek sal_zip_probe_encryption; nil, pokud není šifrovaný žádný soubor
+    ///   - summary: výsledek sal_zip_probe_encryption
     ///   - plainExamples: příklady nešifrovaných souborů
-    init?(archive summary: SalZipEncryption, plainExamples: [String]) {
-        self.plainExamples = plainExamples
+    init(archive summary: SalZipEncryption, plainExamples: [String]) {
         plain = summary.plain
         zipCrypto = summary.zipcrypto
         aes128 = summary.aes128
@@ -52,14 +52,32 @@ struct EncryptionInfo: Equatable {
         aes256 = summary.aes256
         symlinks = summary.symlinks
         isArchive = true
-        guard encryptedCount > 0 else { return nil }
+        // Příklady se ukazují jen u částečně šifrovaného archivu; u archivu bez
+        // hesla by jen zabíraly místo v cache.
+        self.plainExamples = encryptedCount > 0 ? plainExamples : []
+    }
+
+    /// Úroveň ochrany archivu či položky – rozhoduje o barvě odznaku a textech.
+    enum Protection {
+        /// Žádný soubor není šifrovaný (archiv bez hesla).
+        case none
+        /// Aspoň jeden soubor je šifrovaný slabým ZipCrypto.
+        case zipCrypto
+        /// Šifrováno AES, ale část souborů je nešifrovaná.
+        case partial
+        /// Všechny neprázdné soubory jsou šifrované AES.
+        case aes
     }
 
     /// Počet šifrovaných souborů.
     var encryptedCount: UInt32 { zipCrypto + aes128 + aes192 + aes256 }
 
-    /// Slabá ochrana (červený odznak): ZipCrypto, nebo část souborů nešifrovaná.
-    var isWeak: Bool { zipCrypto > 0 || plain > 0 }
+    /// Úroveň ochrany podle počtů (ZipCrypto má přednost před částečným šifrováním).
+    var protection: Protection {
+        if encryptedCount == 0 { return .none }
+        if zipCrypto > 0 { return .zipCrypto }
+        return plain > 0 ? .partial : .aes
+    }
 
     /// Název použitého AES (jedna síla „AES-256“, víc sil „AES-128/256“). Volá se jen
     /// bez ZipCrypto – šifrované soubory jsou pak nutně AES.
@@ -69,17 +87,19 @@ struct EncryptionInfo: Equatable {
 
     /// Nadpis vysvětlení (a začátek tooltipu).
     var title: String {
-        if zipCrypto > 0 {
-            return tr("Slabé šifrování ZipCrypto")
+        switch protection {
+        case .none: return tr("Archiv není chráněný heslem")
+        case .zipCrypto: return tr("Slabé šifrování ZipCrypto")
+        case .partial: return tr("Archiv je šifrovaný jen částečně")
+        case .aes: return tr("Šifrováno %@", aesName)
         }
-        if plain > 0 {
-            return tr("Archiv je šifrovaný jen částečně")
-        }
-        return tr("Šifrováno %@", aesName)
     }
 
     /// Krátký popis pro informační řádek pod panelem.
     var statusText: String {
+        if protection == .none {
+            return tr("nešifrováno (bez hesla)")
+        }
         var text = zipCrypto > 0 ? tr("šifrováno – ZipCrypto (slabé)") : tr("šifrováno – %@", aesName)
         // U částečně šifrovaného archivu i poměr šifrovaných souborů.
         if plain > 0 {
@@ -95,6 +115,15 @@ struct EncryptionInfo: Equatable {
 
     /// Odstavce vysvětlení v popoveru.
     var explanation: [String] {
+        // Archiv bez hesla: jen upozornění, počet souborů a doporučení.
+        if protection == .none {
+            var paragraphs = [tr("Žádný soubor v archivu není šifrovaný – obsah přečte kdokoli, kdo archiv získá (např. z disku, zálohy nebo přílohy e-mailu).")]
+            if plain > 0 {
+                paragraphs.append(tr("Soubory v archivu: %@.", tr("%@× nešifrováno", String(plain))))
+            }
+            paragraphs.append(tr("Citlivá data zabalte se šifrováním AES-256 (⌥F5)."))
+            return paragraphs
+        }
         var paragraphs: [String] = []
         if zipCrypto > 0 {
             paragraphs.append(tr("Tradiční šifrování ZIP (ZipCrypto) je prolomitelné: kdo zná asi 12 bajtů obsahu některého souboru (např. hlavičku známého formátu), dešifruje archiv bez hesla – bez ohledu na sílu hesla. Komprese útok jen mírně ztíží."))
@@ -127,31 +156,64 @@ struct EncryptionInfo: Equatable {
                 + (plain > 0 ? [tr("%@× nešifrováno", String(plain))] : [])
             paragraphs.append(tr("Soubory v archivu: %@.", counts.joined(separator: ", ")))
         }
-        if isWeak {
+        // Slabá ochrana (ZipCrypto nebo částečné šifrování) – doporučení přebalit.
+        if protection != .aes {
             paragraphs.append(tr("Doporučení: archiv rozbalte a znovu zabalte se šifrováním AES-256 (⌥F5)."))
         }
         return paragraphs
     }
 
-    /// Obrázek odznaku (bílé „C“ v červeném nebo zeleném kruhu).
-    var badgeImage: NSImage { isWeak ? weakBadgeImage : strongBadgeImage }
+    /// Obrázek odznaku: bílé „C“ v červeném (slabá ochrana) či zeleném (AES)
+    /// kruhu, u archivu bez hesla šedé přeškrtnuté.
+    var badgeImage: NSImage {
+        switch protection {
+        case .none: return unencryptedBadgeImage
+        case .zipCrypto, .partial: return weakBadgeImage
+        case .aes: return strongBadgeImage
+        }
+    }
 }
 
 /// Velikost odznaku v panelu (bod).
 let encryptionBadgeSize: CGFloat = 14
 
 /// Vykreslí odznak „C“ dané barvy (SF Symbol s paletou: písmeno bílé, kruh barevný).
-private func makeBadgeImage(color: NSColor) -> NSImage {
+/// - Parameters:
+///   - color: barva kruhu
+///   - description: popis pro čtečku obrazovky
+private func makeBadgeImage(color: NSColor, description: String) -> NSImage {
     let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
         .applying(NSImage.SymbolConfiguration(paletteColors: [.white, color]))
-    let image = NSImage(systemSymbolName: "c.circle.fill", accessibilityDescription: tr("Šifrováno"))?
+    let image = NSImage(systemSymbolName: "c.circle.fill", accessibilityDescription: description)?
         .withSymbolConfiguration(configuration) ?? NSImage()
     image.isTemplate = false
     return image
 }
 
-private let weakBadgeImage = makeBadgeImage(color: .systemRed)
-private let strongBadgeImage = makeBadgeImage(color: .systemGreen)
+/// Odznak archivu bez hesla: šedé „C“ přeškrtnuté bílou čarou (jako zákaz „\“).
+/// Kreslí se při každém vykreslení, takže je ostrý v každém rozlišení.
+private func makeUnencryptedBadgeImage() -> NSImage {
+    let symbol = makeBadgeImage(color: .systemGray, description: tr("Nešifrováno"))
+    let image = NSImage(size: NSSize(width: encryptionBadgeSize, height: encryptionBadgeSize), flipped: false) { rect in
+        symbol.draw(in: rect)
+        // Úhlopříčka zleva shora doprava dolů uvnitř kruhu (odsazená od okraje).
+        let inset = rect.width * 0.2
+        let slash = NSBezierPath()
+        slash.move(to: NSPoint(x: rect.minX + inset, y: rect.maxY - inset))
+        slash.line(to: NSPoint(x: rect.maxX - inset, y: rect.minY + inset))
+        slash.lineWidth = 1.6
+        slash.lineCapStyle = .round
+        NSColor.white.setStroke()
+        slash.stroke()
+        return true
+    }
+    image.accessibilityDescription = symbol.accessibilityDescription
+    return image
+}
+
+private let weakBadgeImage = makeBadgeImage(color: .systemRed, description: tr("Šifrováno"))
+private let strongBadgeImage = makeBadgeImage(color: .systemGreen, description: tr("Šifrováno"))
+private let unencryptedBadgeImage = makeUnencryptedBadgeImage()
 
 /// Odznak v buňce tabulky: klik otevře vysvětlení a nepohne kurzorem panelu.
 final class EncryptionBadgeView: NSImageView {
@@ -268,7 +330,7 @@ final class ZipEncryptionCache {
     /// - Parameters:
     ///   - items: soubory .zip z výpisu
     ///   - directory: lokální cesta adresáře
-    /// - Returns: šifrování podle jména, jen u šifrovaných archivů
+    /// - Returns: šifrování podle jména (i archivů bez hesla), bez nečitelných archivů
     func lookup(_ items: [Item], in directory: String) -> [String: EncryptionInfo] {
         let volumeIsLocal = (try? URL(fileURLWithPath: directory).resourceValues(forKeys: [.volumeIsLocalKey]))?
             .volumeIsLocal ?? false
@@ -290,7 +352,7 @@ final class ZipEncryptionCache {
         if let cached, cached.size == size, cached.mtime == mtime {
             return cached.info
         }
-        let info = probeZipEncryption(path: path).flatMap { EncryptionInfo(archive: $0.summary, plainExamples: $0.plainExamples) }
+        let info = probeZipEncryption(path: path).map { EncryptionInfo(archive: $0.summary, plainExamples: $0.plainExamples) }
         lock.lock()
         defer { lock.unlock() }
         if entries.count >= Self.capacity { entries.removeAll() }

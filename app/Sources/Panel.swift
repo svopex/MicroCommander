@@ -564,7 +564,8 @@ final class PanelController: NSObject {
     /// Šifrování položky pro odznak „C“: položka otevřeného archivu podle
     /// příznaků, soubor .zip na lokálním disku podle zjištění na pozadí.
     /// - Parameter item: položka výpisu
-    /// - Returns: nil = nešifrováno (nebo ještě nezjištěno)
+    /// - Returns: nil = bez odznaku (nešifrovaná položka v archivu, jiný soubor
+    ///   než .zip, nečitelný archiv nebo ještě nezjištěno)
     func encryptionInfo(for item: Item) -> EncryptionInfo? {
         EncryptionInfo(item: item) ?? zipEncryption[item.name]
     }

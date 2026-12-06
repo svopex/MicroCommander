@@ -120,10 +120,14 @@ final class FileGridView: NSView {
             if measuredGeneration != owner.panel.rowsGeneration {
                 measuredGeneration = owner.panel.rowsGeneration
                 let attributes: [NSAttributedString.Key: Any] = [.font: boldListFont]
-                // Jméno s odznakem šifrování je o odznak delší.
+                // Jméno s odznakem šifrování je o odznak delší. U souboru .zip se místo
+                // vyhradí předem (odznak dostane po zjištění na pozadí), takže výsledek
+                // zjištění jen překreslí buňky a sloupce neposkočí.
                 nameWidths = rows.map { row in
-                    ceil((row.item.name as NSString).size(withAttributes: attributes).width)
-                        + (encryptionInfo(for: row) == nil ? 0 : Self.badgeSpace)
+                    let mayHaveBadge = encryptionInfo(for: row) != nil
+                        || (!row.isParent && !row.item.isDir && isZipArchiveName(row.item.name))
+                    return ceil((row.item.name as NSString).size(withAttributes: attributes).width)
+                        + (mayHaveBadge ? Self.badgeSpace : 0)
                 }
             }
             rowHeight = 17
@@ -257,12 +261,6 @@ final class FileGridView: NSView {
     /// Písmo jména položky (označená tučně) – stejné pro kreslení i klik na odznak.
     private func nameFont(for index: Int) -> NSFont {
         owner?.panel.isMarked(row: index) == true ? boldListFont : listFont
-    }
-
-    /// Po změně zjištěného šifrování znovu změří jména (Stručný režim) a překreslí.
-    func remeasureNames() {
-        measuredGeneration = -1
-        relayout()
     }
 
     /// Index položky pod bodem (nil = prázdné místo).

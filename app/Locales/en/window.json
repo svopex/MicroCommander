@@ -202,5 +202,10 @@
   "Doporučení: archiv rozbalte a znovu zabalte se šifrováním AES-256 (⌥F5).": "Recommendation: extract the archive and pack it again with AES-256 encryption (⌥F5).",
   "Nešifrované soubory, například:": "Unencrypted files, for example:",
   "… a dalších %@": "… and %@ more",
-  "Symbolické odkazy (%@×) nejsou šifrované – prozradí ale jen cestu, kam odkaz vede, ne obsah souborů.": "Symbolic links (%@×) are not encrypted – but they reveal only the path the link points to, not the content of files."
+  "Symbolické odkazy (%@×) nejsou šifrované – prozradí ale jen cestu, kam odkaz vede, ne obsah souborů.": "Symbolic links (%@×) are not encrypted – but they reveal only the path the link points to, not the content of files.",
+  "Archiv není chráněný heslem": "Archive is not password-protected",
+  "nešifrováno (bez hesla)": "not encrypted (no password)",
+  "Žádný soubor v archivu není šifrovaný – obsah přečte kdokoli, kdo archiv získá (např. z disku, zálohy nebo přílohy e-mailu).": "No file in the archive is encrypted – anyone who gets hold of the archive (e.g. from a disk, a backup or an e-mail attachment) can read its content.",
+  "Citlivá data zabalte se šifrováním AES-256 (⌥F5).": "Pack sensitive data with AES-256 encryption (⌥F5).",
+  "Nešifrováno": "Not encrypted"
 }
