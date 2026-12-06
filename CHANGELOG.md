@@ -1,6 +1,6 @@
 # Historie změn
 
-## Připravovaná verze
+## 0.6.0 – 2026-12-06
 
 - ZIP, který nejde přečíst (poškozený, neúplný, nad 4 GB bez záznamů ZIP64, rozdělený na díly…), má za jménem oranžový vykřičník s popisem problému. Enter ani ⌥F6 ho už nepředají potichu Archivnímu nástroji: ukážou popis problému a nabídnou rozbalení nástrojem ditto do nové složky ve vestavěném terminálu, kde je vidět každý rozbalovaný soubor.
 - ZIP archiv bez hesla má za jménem šedý přeškrtnutý odznak „C“; klik na něj vysvětlí, že obsah přečte kdokoli, a doporučí šifrování AES-256.

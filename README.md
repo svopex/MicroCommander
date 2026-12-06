@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.5.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.6.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 
@@ -31,7 +31,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   testy a úpravy jen webu nebo README se nezapisují.
 - Vydání jen na pokyn autora: sekci přejmenovat na `## X.Y.Z – RRRR-MM-DD`, zvýšit verzi
   v `Info.plist` a v tomto README, commitnout, přidat tag `vX.Y.Z` a pushnout i tag
-  (`git tag v0.5.0 && git push origin v0.5.0`).
+  (`git tag v0.6.0 && git push origin v0.6.0`).
 
 ## Postup při změnách
 
