@@ -1,6 +1,6 @@
 # Changelog
 
-## Upcoming version
+## 0.8.0 – 2026-12-09
 
 - Settings › Panels: a “Panel font” button (as in Salamander) changes the font and size of names in the file list; its menu offers Default font / Custom font… (a dialog to choose the font, typeface and size 8–72 pt with a sample at the real size), the preview shows the size and font name. Text is vertically centered in the row, file icons and encryption badges grow with the font; row height, Detailed mode column widths and the cells of the Icons, Thumbnails and Tiles modes adapt to the font; the font is also saved to the settings file.
 - Settings › Main Window: a “Window font” button (like Panel font) changes the font and size of the toolbar, bar between panels, folder line, info line, drive bar and drive menu, terminal and F-key bar; their icons and bars grow with the size.

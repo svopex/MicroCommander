@@ -1,6 +1,6 @@
 # Historie změn
 
-## Připravovaná verze
+## 0.8.0 – 2026-12-09
 
 - Nastavení › Panely: tlačítko „Písmo panelu“ (jako v Salamanderu) mění písmo a velikost jmen v seznamu souborů; nabídka Výchozí písmo / Vlastní písmo… (dialog s výběrem písma, řezu a velikosti 8–72 pt a ukázkou ve skutečné velikosti), náhled ukazuje velikost a jméno písma. Text je v řádku svisle na střed, ikony souborů a odznaky šifrování rostou s písmem, výška řádků, šířky sloupců Podrobného režimu i buňky režimů Ikony, Miniatury a Dlaždice se písmu přizpůsobí; písmo se ukládá i do souboru s nastavením.
 - Nastavení › Hlavní okno: tlačítko „Písmo okna“ (stejně jako Písmo panelu) mění písmo a velikost nástrojové lišty, lišty mezi panely, řádku adresáře, informačního řádku, lišty a nabídky disků, terminálu a lišty F-kláves; s velikostí rostou i jejich ikony a lišty.
