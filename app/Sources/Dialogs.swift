@@ -1034,20 +1034,44 @@ final class RevealablePasswordField: NSView {
     }
 }
 
-/// Volby v dialogu „Zabalit do ZIP“ (pod polem s cílovou cestou):
-/// tlačítko Procházet…, šifrování (žádné / AES-256 / ZipCrypto), heslo a jeho
-/// potvrzení (s volbou Zobrazit heslo) a přesun do archivu (po zabalení
-/// smazat originály).
+/// Formát vytvářeného archivu (⌥F5).
+enum PackFormat: Int {
+    case zip = 0
+    case sevenZip = 1
+
+    /// Přípona souboru archivu (bez tečky).
+    var fileExtension: String { self == .zip ? "zip" : "7z" }
+
+    /// Formát podle přípony cesty; nil = přípona žádnému formátu neodpovídá.
+    /// - Parameter path: cesta nebo jméno souboru
+    static func from(path: String) -> PackFormat? {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "zip": return .zip
+        case "7z": return .sevenZip
+        default: return nil
+        }
+    }
+}
+
+/// Volby v dialogu „Zabalit“ (pod polem s cílovou cestou): tlačítko
+/// Procházet…, formát (ZIP / 7z), šifrování (žádné / AES-256 / u ZIPu
+/// i ZipCrypto), heslo a jeho potvrzení (s volbou Zobrazit heslo), u 7z
+/// šifrování jmen souborů a přesun do archivu (po zabalení smazat originály).
+/// Výchozí je vždy ZIP bez šifrování – pro obvyklé balení do ZIPu se nic
+/// nepřenastavuje. Formát přepne i přípona napsaná do cesty (.zip / .7z).
 /// Všechny prvky jsou dosažitelné Tabem (KeyLoop*/DialogButton).
 final class PackOptionsView: NSView {
-    // Popup a checkbox přesunu jsou v pořadí Tabu vždy (Procházet… →
-    // Šifrování → Heslo → Potvrzení → Zobrazit heslo → Přesunout do archivu,
-    // Shift+Tab obráceně); hesla a Zobrazit heslo jen se šifrováním.
+    // Popupy a checkbox přesunu jsou v pořadí Tabu vždy (Procházet… →
+    // Formát → Šifrování → Heslo → Potvrzení → Zobrazit heslo → Šifrovat
+    // jména → Přesunout do archivu, Shift+Tab obráceně); hesla a Zobrazit
+    // heslo jen se šifrováním, Šifrovat jména jen u 7z se šifrováním.
     private let browseButton = DialogButton(title: tr("Procházet…"), target: nil, action: nil)
+    private let formatPopup = KeyLoopPopUpButton(frame: .zero, pullsDown: false)
     private let methodPopup = KeyLoopPopUpButton(frame: .zero, pullsDown: false)
     private let passwordField = RevealablePasswordField()
     private let confirmField = RevealablePasswordField()
     private let revealCheckbox = KeyLoopButton(checkboxWithTitle: tr("Zobrazit heslo"), target: nil, action: nil)
+    private let namesCheckbox = KeyLoopButton(checkboxWithTitle: tr("Šifrovat i jména souborů"), target: nil, action: nil)
     private let moveCheckbox = KeyLoopButton(checkboxWithTitle: tr("Přesunout do archivu (originály smazat)"), target: nil, action: nil)
     private let noteLabel = NSTextField(wrappingLabelWithString: "")
     /// Skutečné cesty balených položek – archiv při přesunu nesmí ležet uvnitř
@@ -1056,14 +1080,22 @@ final class PackOptionsView: NSView {
 
     /// Identifikátor checkboxu „Přesunout do archivu“ (hledá ho self-test).
     static let moveCheckboxID = NSUserInterfaceItemIdentifier("packMoveToArchive")
+    /// Identifikátor popupu formátu (hledá ho self-test).
+    static let formatPopupID = NSUserInterfaceItemIdentifier("packFormat")
 
     /// Tlačítko Procházet… (volající vybere adresář a doplní cestu do dialogu).
     var onBrowse: (() -> Void)?
+    /// Uživatel přepnul formát v popupu (volající upraví příponu cesty).
+    var onFormatChange: ((PackFormat) -> Void)?
 
     /// Po zabalení smazat originály (čte se po potvrzení dialogu).
     var moveToArchive: Bool { moveCheckbox.state == .on }
 
-    /// Zvolené šifrování (čte se po potvrzení dialogu).
+    /// Zvolený formát archivu.
+    var format: PackFormat { PackFormat(rawValue: formatPopup.indexOfSelectedItem) ?? .zip }
+
+    /// Zvolené šifrování (čte se po potvrzení dialogu). Položky popupu: 0 = bez
+    /// šifrování, 1 = AES-256 (ZIP: WinZip AE-2, 7z: 7zAES), 2 = ZipCrypto (jen ZIP).
     var encryption: ZipEncryption {
         switch methodPopup.indexOfSelectedItem {
         case 1: return .aes256(passwordField.stringValue)
@@ -1072,22 +1104,30 @@ final class PackOptionsView: NSView {
         }
     }
 
+    /// Šifrovat i jména souborů (jen 7z se šifrováním).
+    var encryptNames: Bool { format == .sevenZip && methodPopup.indexOfSelectedItem != 0 && namesCheckbox.state == .on }
+
     /// - Parameters:
     ///   - canMove: zdroj je zapisovatelný, takže jde originály po zabalení smazat
     ///   - sourcePaths: skutečné (lokální) cesty balených položek pro kontrolu cíle
     init(canMove: Bool, sourcePaths: [String]) {
         self.sourcePaths = sourcePaths
         // Šířku určí dialog při umístění, rozhoduje jen výška.
-        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 192))
+        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 248))
         browseButton.target = self
         browseButton.action = #selector(browseClicked(_:))
-        methodPopup.addItems(withTitles: [tr("Bez šifrování"), tr("AES-256 (doporučeno)"), tr("ZipCrypto (slabé, kompatibilní)")])
+        formatPopup.addItems(withTitles: ["ZIP", "7z"])
+        formatPopup.identifier = PackOptionsView.formatPopupID
+        formatPopup.target = self
+        formatPopup.action = #selector(formatPopupChanged(_:))
         methodPopup.target = self
         methodPopup.action = #selector(methodChanged(_:))
         passwordField.setPlaceholder(tr("heslo"))
         confirmField.setPlaceholder(tr("heslo znovu"))
         revealCheckbox.target = self
         revealCheckbox.action = #selector(revealChanged(_:))
+        // Šifrovaná jména jsou u 7z s heslem výchozí (bez hesla pak není vidět ani obsah).
+        namesCheckbox.state = .on
         moveCheckbox.isEnabled = canMove
         // Stálý identifikátor, podle kterého checkbox najde self-test.
         moveCheckbox.identifier = PackOptionsView.moveCheckboxID
@@ -1097,10 +1137,12 @@ final class PackOptionsView: NSView {
         // Mřížka popisek + ovládací prvek, pod ní poznámka k režimu.
         let grid = NSGridView(views: [
             [NSGridCell.emptyContentView, browseButton],
+            [NSTextField(labelWithString: tr("Formát:")), formatPopup],
             [NSTextField(labelWithString: tr("Šifrování:")), methodPopup],
             [NSTextField(labelWithString: tr("Heslo:")), passwordField],
             [NSTextField(labelWithString: tr("Potvrzení:")), confirmField],
             [NSGridCell.emptyContentView, revealCheckbox],
+            [NSGridCell.emptyContentView, namesCheckbox],
             [NSGridCell.emptyContentView, moveCheckbox],
         ])
         grid.column(at: 0).xPlacement = .trailing
@@ -1119,7 +1161,7 @@ final class PackOptionsView: NSView {
             noteLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
             noteLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
         ])
-        methodChanged(nil)
+        fillMethods(selecting: 0)
     }
 
     required init?(coder: NSCoder) {
@@ -1130,8 +1172,36 @@ final class PackOptionsView: NSView {
     // shora dolů stejně jako v ostatním obsahu dialogu (FlippedView).
     override var isFlipped: Bool { true }
 
+    /// Nastaví formát (např. podle přípony napsané do cesty) bez hlášení
+    /// `onFormatChange`; stejný formát nic nemění.
+    /// - Parameter format: nový formát
+    func setFormat(_ format: PackFormat) {
+        guard format != self.format else { return }
+        formatPopup.selectItem(at: format.rawValue)
+        fillMethods(selecting: methodPopup.indexOfSelectedItem)
+    }
+
     @objc private func browseClicked(_ sender: Any?) {
         onBrowse?()
+    }
+
+    /// Přepnutí formátu v popupu: metody šifrování podle formátu a hlášení volajícímu.
+    @objc private func formatPopupChanged(_ sender: Any?) {
+        fillMethods(selecting: methodPopup.indexOfSelectedItem)
+        onFormatChange?(format)
+    }
+
+    /// Naplní popup metod šifrování podle formátu a vybere položku `index`
+    /// (oříznutou na nabídku formátu – ZipCrypto u 7z se tak změní na AES-256).
+    private func fillMethods(selecting index: Int) {
+        methodPopup.removeAllItems()
+        if format == .zip {
+            methodPopup.addItems(withTitles: [tr("Bez šifrování"), tr("AES-256 (doporučeno)"), tr("ZipCrypto (slabé, kompatibilní)")])
+        } else {
+            methodPopup.addItems(withTitles: [tr("Bez šifrování"), tr("AES-256")])
+        }
+        methodPopup.selectItem(at: min(max(index, 0), methodPopup.numberOfItems - 1))
+        methodChanged(nil)
     }
 
     /// Zobrazit heslo: obě pole přepne mezi skrytým a čitelným textem.
@@ -1141,19 +1211,24 @@ final class PackOptionsView: NSView {
         confirmField.isRevealed = revealed
     }
 
-    /// Hesla (i Zobrazit heslo) jsou aktivní jen se šifrováním; poznámka
-    /// popisuje kompatibilitu režimu.
+    /// Hesla (i Zobrazit heslo) jsou aktivní jen se šifrováním, Šifrovat
+    /// jména jen u 7z se šifrováním; poznámka popisuje kompatibilitu režimu.
     @objc private func methodChanged(_ sender: Any?) {
         let index = methodPopup.indexOfSelectedItem
         let encrypted = index != 0
         passwordField.setEnabled(encrypted)
         confirmField.setEnabled(encrypted)
         revealCheckbox.isEnabled = encrypted
-        switch index {
-        case 1:
+        namesCheckbox.isEnabled = encrypted && format == .sevenZip
+        switch (format, index) {
+        case (.zip, 1):
             noteLabel.stringValue = tr("WinZip AES-256: otevře 7-Zip, WinZip, Salamander, Keka. Vestavěná Archivační utilita macOS AES neumí.")
-        case 2:
+        case (.zip, 2):
             noteLabel.stringValue = tr("ZipCrypto je snadno prolomitelné – použijte jen kvůli starým programům.")
+        case (.sevenZip, 1):
+            noteLabel.stringValue = tr("7z AES-256: otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Se šifrovanými jmény není bez hesla vidět ani seznam souborů.")
+        case (.sevenZip, _):
+            noteLabel.stringValue = tr("7z (LZMA2) komprimuje lépe než ZIP; otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Archiv nebude chráněn heslem.")
         default:
             noteLabel.stringValue = tr("Archiv nebude chráněn heslem.")
         }
@@ -1585,6 +1660,10 @@ final class PromptDialog: NSWindowController {
     /// zůstane otevřený (např. po hlášení chyby nebo zamítnutém dotazu).
     var shouldFinish: ((Int) -> Bool)?
 
+    /// Uživatel změnil text vstupního pole (dostane nový text); zápis přes
+    /// `text` se nehlásí.
+    var onTextChange: ((String) -> Void)?
+
     /// - Parameters:
     ///   - title: titulek okna (u sheetu není vidět)
     ///   - showsHeading: zopakovat titulek jako tučný nadpis nad textem
@@ -1706,6 +1785,9 @@ final class PromptDialog: NSWindowController {
             field.lineBreakMode = .byClipping
             content.place(field, NSRect(x: textX, y: y, width: textWidth, height: 24))
             input = field
+            // Psaní do pole hlásí volajícímu (onTextChange).
+            NotificationCenter.default.addObserver(self, selector: #selector(inputTextChanged(_:)),
+                                                   name: NSControl.textDidChangeNotification, object: field)
             y += 24 + 8
         }
         if let accessory {
@@ -1783,6 +1865,11 @@ final class PromptDialog: NSWindowController {
     private func finish(_ index: Int?) {
         result = index
         NSApp.stopModal()
+    }
+
+    /// Změna textu vstupního pole uživatelem → `onTextChange`.
+    @objc private func inputTextChanged(_ notification: Notification) {
+        onTextChange?(text)
     }
 
     @objc private func buttonClicked(_ sender: NSButton) {

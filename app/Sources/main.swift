@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             (tr("Smazat trvale…"), .deletePermanent),
             (tr("Nový adresář…"), .mkdir),
             nil,
-            (tr("Zabalit do ZIP…"), .pack),
+            (tr("Zabalit…"), .pack),
             (tr("Rozbalit…"), .unpack),
             (tr("Spočítat velikost"), .calcSize),
         ]

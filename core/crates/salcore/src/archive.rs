@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Open Samandarin Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Společné pomůcky archivních VFS (ZIP, TAR).
+//! Společné pomůcky archivních VFS (ZIP, TAR, 7z, RAR).
 //!
-//! Oba archivy si při otevření sestaví index položek setříděný podle
+//! Všechny archivy si při otevření sestaví index položek setříděný podle
 //! kanonického jména uvnitř archivu (`pod/b.txt`). Výpis adresáře, test
 //! existence i test adresáře se pak řeší jen nad indexem – bez čtení archivu.
 //! Adresář nemusí mít v archivu vlastní záznam: stačí, že pod ním leží
@@ -14,8 +14,11 @@ use std::fs::File;
 use std::io::Read;
 use std::ops::Bound;
 use std::path::Path;
+use std::sync::Mutex;
 
-use crate::error::SalResult;
+use crate::error::{SalError, SalResult};
+use crate::rarfs::RarFs;
+use crate::sevenzfs::SevenZipFs;
 use crate::tarfs::{probe_tar_format, TarFs};
 use crate::vfs::{normalize_vfs_path, ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind};
 use crate::zipfs::ZipFs;
@@ -24,7 +27,12 @@ use crate::zipfs::ZipFs;
 /// (formát se pak ověří podle obsahu, viz `open_archive`). Jen podle přípony,
 /// aby se kvůli detekci nemusel otevírat každý soubor na disku. Nový formát
 /// archivu patří sem i do `probe_archive`.
-const ARCHIVE_EXTENSIONS: [&str; 5] = [".zip", ".jar", ".tar", ".tgz", ".tar.gz"];
+const ARCHIVE_EXTENSIONS: [&str; 7] = [".zip", ".jar", ".tar", ".tgz", ".tar.gz", ".7z", ".rar"];
+
+/// Magické bajty na začátku souboru 7z.
+const SEVEN_ZIP_SIGNATURE: [u8; 6] = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
+/// Společný začátek podpisu RAR 1.5–4.x (`Rar!\x1a\x07\x00`) i RAR5 (`Rar!\x1a\x07\x01\x00`).
+const RAR_SIGNATURE_PREFIX: [u8; 6] = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07];
 
 /// Má jméno souboru příponu archivu? Bez ohledu na velikost písmen; samotná
 /// přípona bez jména se nepočítá.
@@ -36,13 +44,22 @@ pub(crate) fn is_archive_name(name: &str) -> bool {
 }
 
 /// Pozná archiv podle obsahu souboru: ZIP podle magických bajtů `PK\x03\x04`,
-/// TAR / TAR.GZ podle hlavičky (samostatný gzip bez TAR uvnitř archiv není).
-/// Nečitelný soubor a cokoli jiného = `None`.
+/// 7z a RAR podle podpisu na začátku, TAR / TAR.GZ podle hlavičky (samostatný
+/// gzip bez TAR uvnitř archiv není). Nečitelný soubor a cokoli jiného = `None`.
 pub(crate) fn probe_archive(path: &Path) -> Option<VfsKind> {
-    if let Ok(mut file) = File::open(path) {
-        let mut head = [0u8; 4];
-        if file.read_exact(&mut head).is_ok() && head == [0x50, 0x4B, 0x03, 0x04] {
+    if let Ok(file) = File::open(path) {
+        // Krátký soubor přečte jen svou délku – podpis se pak nenajde.
+        let mut head = Vec::with_capacity(8);
+        let _ = file.take(8).read_to_end(&mut head);
+        if head.starts_with(&[0x50, 0x4B, 0x03, 0x04]) {
             return Some(VfsKind::Zip);
+        }
+        if head.starts_with(&SEVEN_ZIP_SIGNATURE) {
+            return Some(VfsKind::SevenZip);
+        }
+        // Za společným začátkem následuje 0x00 (RAR 1.5–4.x), nebo 0x01 0x00 (RAR5).
+        if head.starts_with(&RAR_SIGNATURE_PREFIX) && (head.get(6) == Some(&0) || head.get(6..8) == Some(&[1, 0])) {
+            return Some(VfsKind::Rar);
         }
     }
     match probe_tar_format(path) {
@@ -52,13 +69,69 @@ pub(crate) fn probe_archive(path: &Path) -> Option<VfsKind> {
 }
 
 /// Otevře soubor jako archivní VFS podle jeho obsahu; `Ok(None)` = soubor
-/// archiv není, chyba = archiv je poškozený nebo nečitelný.
+/// archiv není, chyba = archiv je poškozený nebo nečitelný (u 7z a RAR se
+/// šifrovanými hlavičkami bez hesla `PasswordRequired`).
 pub(crate) fn open_archive(path: &Path) -> SalResult<Option<Box<dyn Vfs>>> {
-    Ok(match probe_archive(path) {
-        Some(VfsKind::Zip) => Some(Box::new(ZipFs::open(path)?)),
-        Some(VfsKind::Tar) => Some(Box::new(TarFs::open(path)?)),
-        _ => None,
-    })
+    open_archive_with_password(path, None)
+}
+
+/// Jako `open_archive`, s heslem pro 7z a RAR (nutné u šifrovaných hlaviček,
+/// jinak se uloží pro čtení šifrovaných položek). ZIP a TAR heslo při
+/// otevření nepotřebují – ZIP ho dostane přes `Vfs::set_password`.
+pub(crate) fn open_archive_with_password(path: &Path, password: Option<&str>) -> SalResult<Option<Box<dyn Vfs>>> {
+    let vfs: Box<dyn Vfs> = match probe_archive(path) {
+        Some(VfsKind::Zip) => Box::new(ZipFs::open(path)?),
+        Some(VfsKind::Tar) => Box::new(TarFs::open(path)?),
+        Some(VfsKind::SevenZip) => Box::new(SevenZipFs::open(path, password)?),
+        Some(VfsKind::Rar) => Box::new(RarFs::open(path, password)?),
+        _ => return Ok(None),
+    };
+    // ZIP heslo při otevření nepotřebuje – dostane ho pro čtení šifrovaných
+    // položek (7z a RAR si heslo uloží samy při otevření).
+    if vfs.kind() == VfsKind::Zip {
+        vfs.set_password(password);
+    }
+    Ok(Some(vfs))
+}
+
+/// Chyba zápisu do archivu otevřeného jen pro čtení (7z, RAR).
+pub(crate) fn readonly_error() -> SalError {
+    SalError::Io(crate::i18n::tr("Otevřený archiv je jen pro čtení – nelze do něj zapisovat ani v něm mazat a přejmenovávat."))
+}
+
+/// Heslo archivu zadané uživatelem (platí pro celý archiv); prázdné heslo
+/// znamená „bez hesla“.
+#[derive(Default)]
+pub(crate) struct PasswordSlot(Mutex<Option<String>>);
+
+impl PasswordSlot {
+    /// - Parameter password: počáteční heslo (None nebo prázdné = bez hesla)
+    pub(crate) fn new(password: Option<&str>) -> PasswordSlot {
+        let slot = PasswordSlot::default();
+        slot.set(password);
+        slot
+    }
+
+    /// Aktuální heslo (kopie, aby se zámek nedržel během čtení).
+    pub(crate) fn get(&self) -> Option<String> {
+        self.0.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    /// Nastaví heslo (None nebo prázdné = zapomenout).
+    pub(crate) fn set(&self, password: Option<&str>) {
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = password.filter(|password| !password.is_empty()).map(str::to_string);
+        }
+    }
+}
+
+/// Popisek archivního VFS pro titulek panelu: jméno souboru archivu
+/// (cesta celá, pokud jméno nemá).
+pub(crate) fn archive_label(archive_path: &Path) -> String {
+    archive_path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| archive_path.to_string_lossy().to_string())
 }
 
 /// Kanonické jméno položky archivu: oddělovače `/`, bez prázdných složek,
@@ -121,18 +194,23 @@ pub(crate) fn list_dir<T>(
     for (rest, entry) in entries_under(index, &prefix) {
         match rest.find('/') {
             Some(slash_index) => {
-                // Cesta vede hlouběji – přímý potomek je adresář.
+                // Cesta vede hlouběji – přímý potomek je adresář. Má přednost
+                // i před záznamem téhož jména, který adresářem není (archiv
+                // s chybně označeným adresářem by jinak obsah schoval).
                 let dir_name = &rest[..slash_index];
-                items.entry(dir_name).or_insert_with(|| VfsItem {
-                    name: dir_name.to_string(),
-                    size: 0,
-                    mtime: 0,
-                    kind: VfsItemKind::Dir,
-                    hidden: dir_name.starts_with('.'),
-                    readonly: true,
-                    encryption: ItemEncryption::None,
-                    link_to_dir: false,
-                });
+                let implied = items.get(dir_name).is_none_or(|item| item.kind != VfsItemKind::Dir);
+                if implied {
+                    items.insert(dir_name, VfsItem {
+                        name: dir_name.to_string(),
+                        size: 0,
+                        mtime: 0,
+                        kind: VfsItemKind::Dir,
+                        hidden: dir_name.starts_with('.'),
+                        readonly: true,
+                        encryption: ItemEncryption::None,
+                        link_to_dir: false,
+                    });
+                }
             }
             None => {
                 items.insert(rest, to_item(rest, entry));
@@ -140,6 +218,29 @@ pub(crate) fn list_dir<T>(
         }
     }
     items.into_values().collect()
+}
+
+/// Pořadí dat položky pro `Vfs::read_order`: u souboru jeho vlastní, u adresáře
+/// (i implikovaného) nejmenší pořadí souborů pod ním – kopie adresáře pak
+/// začne tam, kde v archivu začínají jeho data, a solidní archiv se čte
+/// jedním průchodem.
+///
+/// Parametry:
+/// - `index` – index položek podle kanonického jména,
+/// - `path` – cesta VFS položky,
+/// - `order_of` – pořadí dat záznamu (None = záznam bez dat),
+/// - `entry_is_dir` – je záznam adresář?
+pub(crate) fn read_order<T>(
+    index: &BTreeMap<String, T>,
+    path: &str,
+    order_of: impl Fn(&T) -> Option<u64>,
+    entry_is_dir: impl Fn(&T) -> bool,
+) -> Option<u64> {
+    if let Some(entry) = find_entry(index, path).filter(|entry| !entry_is_dir(entry)) {
+        return order_of(entry);
+    }
+    let prefix = inner_prefix_of(path);
+    entries_under(index, &prefix).filter(|(_, entry)| !entry_is_dir(entry)).filter_map(|(_, entry)| order_of(entry)).min()
 }
 
 /// Leží pod cestou `path` nějaká položka (adresář bez vlastního záznamu)?
@@ -218,5 +319,14 @@ mod tests {
         assert!(exists(&index, "/podobny.txt") && !is_dir(&index, "/podobny.txt", entry_is_dir));
         assert!(!exists(&index, "/neni"));
         assert!(is_dir(&index, "/", entry_is_dir));
+
+        // Záznam, který adresářem není, ale leží pod ním další položky
+        // (chybně označený adresář), se vypíše jako adresář.
+        let mut odd: BTreeMap<String, u64> = BTreeMap::new();
+        odd.insert("x".to_string(), 5);
+        odd.insert("x/y.txt".to_string(), 6);
+        let listed: Vec<(String, VfsItemKind)> =
+            list_dir(&odd, "/", to_item).into_iter().map(|item| (item.name, item.kind)).collect();
+        assert_eq!(listed, vec![("x".to_string(), VfsItemKind::Dir)]);
     }
 }

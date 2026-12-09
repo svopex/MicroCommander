@@ -21,6 +21,8 @@ pub enum VfsKind {
     Tar,
     Ftp,
     Sftp,
+    SevenZip,
+    Rar,
 }
 
 impl VfsKind {
@@ -32,6 +34,8 @@ impl VfsKind {
             VfsKind::Tar => 3,
             VfsKind::Ftp => 4,
             VfsKind::Sftp => 5,
+            VfsKind::SevenZip => 6,
+            VfsKind::Rar => 7,
         }
     }
 }
@@ -49,7 +53,7 @@ pub const ITEM_FLAG_DIR: u32 = 1;
 pub const ITEM_FLAG_LINK: u32 = 2;
 pub const ITEM_FLAG_HIDDEN: u32 = 4;
 pub const ITEM_FLAG_READONLY: u32 = 8;
-/// Položka archivu je zašifrovaná (ZipCrypto nebo AES).
+/// Položka archivu je zašifrovaná (ZipCrypto, starší šifra RAR nebo AES).
 pub const ITEM_FLAG_ENCRYPTED: u32 = 16;
 /// Metoda šifrování položky archivu jako 3bitové pole od bitu 5:
 /// `(flags >> ITEM_ENCRYPTION_SHIFT) & ITEM_ENCRYPTION_MASK` je kód metody
@@ -64,7 +68,8 @@ pub enum ItemEncryption {
     /// Nešifrovaná položka.
     #[default]
     None = 0,
-    /// Tradiční ZipCrypto – prolomitelné útokem se známým otevřeným textem.
+    /// Tradiční ZipCrypto – prolomitelné útokem se známým otevřeným textem
+    /// (vede se tak i slabá šifra RAR 1.5/2.0).
     ZipCrypto = 1,
     /// WinZip AES s klíčem 128 bitů.
     Aes128 = 2,
@@ -139,6 +144,8 @@ impl VfsItem {
 
 /// Stream pro čtení obsahu souboru z libovolného VFS.
 pub trait VfsReadStream: Read + Send {}
+/// Prázdný stream (položka archivu bez dat).
+impl VfsReadStream for std::io::Empty {}
 /// Stream pro zápis obsahu souboru do libovolného VFS.
 pub trait VfsWriteStream: Write + Send {
     /// Dokončí zápis a potvrdí, že cíl data přijal (u FTP závěrečná odpověď
@@ -277,6 +284,19 @@ pub trait Vfs: Send + Sync {
     fn has_encrypted(&self) -> bool {
         false
     }
+}
+
+/// Seřadí položky adresáře `dir` podle pořadí dat ve zdroji (`Vfs::read_order`):
+/// solidní 7z/RAR a TAR.GZ pak dekódují jedním průchodem místo opakování od
+/// začátku. Bez pořadí (disk, síť) zůstane pořadí beze změny (řazení je stabilní).
+///
+/// Parametry:
+/// - `vfs` – zdrojový souborový systém,
+/// - `dir` – adresář položek,
+/// - `items` – řazené položky,
+/// - `name_of` – jméno položky.
+pub fn sort_by_read_order<T>(vfs: &dyn Vfs, dir: &str, items: &mut [T], name_of: impl Fn(&T) -> &str) {
+    items.sort_by_cached_key(|item| vfs.read_order(&join_path(dir, name_of(item))));
 }
 
 /// Spojí adresář a jméno na cestu ve stylu VFS (vždy s lomítky).

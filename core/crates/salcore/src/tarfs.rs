@@ -660,10 +660,7 @@ impl Vfs for TarFs {
     }
 
     fn label(&self) -> String {
-        self.archive_path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| self.archive_path.to_string_lossy().to_string())
+        archive::archive_label(&self.archive_path)
     }
 
     fn list(&self, path: &str) -> SalResult<Vec<VfsItem>> {

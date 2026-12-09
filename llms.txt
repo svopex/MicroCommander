@@ -6,10 +6,10 @@ Key facts:
 
 - Two panels with Salamander-style controls: F3 view, F4 edit, F5 copy, F6 move, F7 new folder, F8 delete; Ctrl shortcuts also work with ⌘; every shortcut can be remapped.
 - FTP and SFTP (password, ed25519/ECDSA/RSA key, ssh-agent; passwords in the macOS Keychain).
-- ZIP, TAR and TAR.GZ open like folders (read-only); ZIP creation with AES-256 or ZipCrypto encryption.
+- ZIP, TAR, TAR.GZ, 7z and RAR open like folders (read-only), including AES-encrypted archives and encrypted file names; ZIP creation with AES-256 or ZipCrypto encryption, 7z creation with AES-256.
 - Search with Salamander-style masks and content search (text, HEX, regular expressions), optionally inside archives.
 - Built-in terminal, Quick Look, drag and drop with Finder, Czech and English UI, color schemes (Open Salamander, Norton Commander, DOS Navigator…).
-- Not supported yet: plugins, 7z, RAR, FTPS. No prebuilt binary yet: it is built from source with `make run` (needs Xcode Command Line Tools and Rust).
+- Not supported yet: plugins, FTPS. No prebuilt binary yet: it is built from source with `make run` (needs Xcode Command Line Tools and Rust).
 - License: GPL-2.0-or-later. Price: free, no ads, no telemetry.
 
 ## Website

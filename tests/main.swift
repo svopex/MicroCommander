@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // End-to-end smoke test FFI vrstvy: projde open_local → list → copy
-// (local→local) → move → mkdir → rename → delete → find → pack ZIP a ověří výsledky.
+// (local→local) → move → mkdir → rename → delete → find → pack ZIP a 7z a ověří výsledky.
 // Spustí se přes `make smoke`; nevyžaduje GUI, ověřuje vazbu Swift↔Rust jádro.
 
 import Foundation
@@ -250,6 +250,53 @@ func run() throws {
             // Metodu šifrování cizího archivu jádro rozliší stejně jako u vlastního.
             expect((try? probeZipEncryption(path: foreign).get())?.summary[keyPath: count] == 1, "sal_zip_probe_encryption pozná \(label) archiv z bsdtar")
         }
+    }
+
+    // 7z přes FFI: balení se šifrováním obsahu i jmen, otevření s heslem, kopie ven.
+    let sevenPath = base + "/tajne.7z"
+    try corePack7z(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: sevenPath,
+                   password: "Tajne-heslo", encryptNames: true, state: state)
+    expect(probeArchive(path: sevenPath) == SAL_VFS_7Z, "probe rozpoznal 7z")
+    // Šifrovaná jména: bez hesla ani výpis, chybné heslo se pozná už při otevření.
+    do {
+        _ = try Vfs.openArchiveChecked(path: sevenPath)
+        expect(false, "7z se šifrovanými jmény nejde otevřít bez hesla")
+    } catch {
+        expect((error as? CoreError)?.isPasswordRequired == true, "7z bez hesla → SAL_ERR_PASSWORD_REQUIRED")
+    }
+    do {
+        _ = try Vfs.openArchiveChecked(path: sevenPath, password: "spatne")
+        expect(false, "7z s chybným heslem nejde otevřít")
+    } catch {
+        expect((error as? CoreError)?.isBadPassword == true, "7z s chybným heslem → SAL_ERR_BAD_PASSWORD")
+    }
+    guard let sevenVfs = try Vfs.openArchiveChecked(path: sevenPath, password: "Tajne-heslo") else {
+        print("FAIL otevření 7z archivu s heslem")
+        exit(1)
+    }
+    expect(sevenVfs.kind == SAL_VFS_7Z && sevenVfs.isArchive && sevenVfs.password == "Tajne-heslo",
+           "7z otevřený s heslem (heslo zná i UI)")
+    expect((try sevenVfs.list("/pod")).first?.encryptionMethod == SAL_ENC_AES256, "položka 7z má příznak AES-256")
+    let sevenOut = base + "/7z-out"
+    try FileManager.default.createDirectory(atPath: sevenOut, withIntermediateDirectories: true)
+    try coreCopy(src: sevenVfs, srcDir: "/", names: ["a.txt", "pod"], dst: disk, dstDir: sevenOut,
+                 overwrite: .overwrite, state: ProgressState())
+    let sevenText = try? String(contentsOfFile: sevenOut + "/pod/b.txt", encoding: .utf8)
+    expect(sevenText == "obsah b", "obsah rozbaleného 7z odpovídá")
+    // Nešifrovaný 7z musí přečíst i libarchive (bsdtar) – nezávislá implementace.
+    let plainSeven = base + "/otevrene.7z"
+    try corePack7z(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: plainSeven,
+                   password: nil, encryptNames: false, state: state)
+    if FileManager.default.isExecutableFile(atPath: "/usr/bin/bsdtar") {
+        let external = base + "/bsdtar-7z"
+        try FileManager.default.createDirectory(atPath: external, withIntermediateDirectories: true)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
+        process.arguments = ["-xf", plainSeven, "-C", external]
+        try process.run()
+        process.waitUntilExit()
+        let content = try? String(contentsOfFile: external + "/pod/b.txt", encoding: .utf8)
+        expect(process.terminationStatus == 0 && content == "obsah b", "bsdtar (libarchive) rozbalil 7z z jádra")
     }
 
     // SFTP přes FFI proti dočasnému sshd (jen když ho spustil tests/sftp_test.sh).

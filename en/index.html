@@ -114,7 +114,7 @@
         "name": "Does it support FTP, SFTP and archives like Salamander?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. FTP and SFTP with saved servers and passwords in the Keychain; SFTP sign-in with a password, a key (ed25519, ECDSA, RSA) or ssh-agent. ZIP, TAR and TAR.GZ open like a folder, and you can create ZIP files, including AES-256 or ZipCrypto encryption. Archives are read-only for now; 7z, RAR and FTPS are not supported."
+          "text": "Yes. FTP and SFTP with saved servers and passwords in the Keychain; SFTP sign-in with a password, a key (ed25519, ECDSA, RSA) or ssh-agent. ZIP, TAR, TAR.GZ, 7z and RAR open like a folder, including password-protected ones (AES), and you can create ZIP and 7z files, including AES-256 encryption. Archives are read-only; FTPS is not supported."
         }
       },
       {
@@ -297,8 +297,9 @@
         <article class="card">
           <svg viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
           <h3>Archives</h3>
-          <p>ZIP, TAR and TAR.GZ open like a folder. Create ZIP files with AES-256 or
-            ZipCrypto encryption and read password-protected archives; a badge on encrypted
+          <p>ZIP, TAR, TAR.GZ, 7z and RAR open like a folder, including password-protected
+            ones (AES; for 7z and RAR also with encrypted file names). Create ZIP files with
+            AES-256 or ZipCrypto encryption and 7z files with AES-256; a badge on encrypted
             ZIP files warns about weak ZipCrypto (red) or confirms AES (green); a ZIP without
             a password gets a crossed-out badge and an unreadable ZIP an exclamation mark with the problem.</p>
         </article>
@@ -365,8 +366,8 @@
         </article>
         <article class="switch-item">
           <h3>What is still missing</h3>
-          <p>Plugins, 7z and RAR formats, and FTPS. Archives are read-only – but you can
-            create new ZIP files. On a Mac keyboard the F-keys need <kbd>Fn</kbd>.</p>
+          <p>Plugins and FTPS. Archives are read-only – but you can
+            create new ZIP and 7z files. On a Mac keyboard the F-keys need <kbd>Fn</kbd>.</p>
         </article>
       </div>
       <!-- Skutečný snímek okna aplikace (SAL_SNAPSHOT); lazy – je až pod úvodem -->
@@ -412,9 +413,9 @@
         <details class="faq-item">
           <summary><h3>Does it support FTP, SFTP and archives like Salamander?</h3></summary>
           <p>Yes. FTP and SFTP with saved servers and passwords in the Keychain; SFTP sign-in
-            with a password, a key (ed25519, ECDSA, RSA) or ssh-agent. ZIP, TAR and TAR.GZ open
-            like a folder, and you can create ZIP files, including AES-256 or ZipCrypto
-            encryption. Archives are read-only for now; 7z, RAR and FTPS are not supported.</p>
+            with a password, a key (ed25519, ECDSA, RSA) or ssh-agent. ZIP, TAR, TAR.GZ, 7z and
+            RAR open like a folder, including password-protected ones (AES), and you can create
+            ZIP and 7z files, including AES-256 encryption. Archives are read-only; FTPS is not supported.</p>
         </details>
         <details class="faq-item">
           <summary><h3>Is MicroCommander free?</h3></summary>
@@ -452,7 +453,7 @@
         <div class="layer core">
           <span class="tag">Rust</span>
           <h3>The salcore core</h3>
-          <p>Local disk, ZIP, TAR, FTP and SFTP behind a common interface, plus operations,
+          <p>Local disk, ZIP, TAR, 7z, RAR, FTP and SFTP behind a common interface, plus operations,
             search and archive packing.</p>
         </div>
       </div>

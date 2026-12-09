@@ -1,5 +1,10 @@
 # Historie změn
 
+## Připravovaná verze
+
+- Archivy 7z a RAR se otevírají jako adresář (Enter, ⌥F6 rozbalit, hledání v archivech): 7z s metodami LZMA/LZMA2, PPMd, BZip2, Deflate a filtry BCJ, RAR 1.5–4.x i RAR5 včetně solidních a vícedílných archivů. Zaheslované archivy (AES-256, u RAR 3/4 AES-128) se čtou po zadání hesla; archiv se šifrovanými jmény souborů se na heslo zeptá už při vstupu. Soubory .7z a .rar mají v panelu ikonu archivu jako ZIP.
+- Zabalit (⌥F5) umí kromě ZIPu i 7z (LZMA2, solidní bloky) se šifrováním AES-256 a volitelně i jmen souborů. Výchozí zůstává ZIP, formát přepne popup Formát nebo přípona .zip/.7z v cestě; dialog jde dál celý ovládat klávesnicí.
+
 ## 0.8.0 – 2026-12-09
 
 - Nastavení › Panely: tlačítko „Písmo panelu“ (jako v Salamanderu) mění písmo a velikost jmen v seznamu souborů; nabídka Výchozí písmo / Vlastní písmo… (dialog s výběrem písma, řezu a velikosti 8–72 pt a ukázkou ve skutečné velikosti), náhled ukazuje velikost a jméno písma. Text je v řádku svisle na střed, ikony souborů a odznaky šifrování rostou s písmem, výška řádků, šířky sloupců Podrobného režimu i buňky režimů Ikony, Miniatury a Dlaždice se písmu přizpůsobí; písmo se ukládá i do souboru s nastavením.

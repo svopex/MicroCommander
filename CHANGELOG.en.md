@@ -1,5 +1,10 @@
 # Changelog
 
+## Upcoming version
+
+- 7z and RAR archives open like a folder (Enter, ⌥F6 unpack, search in archives): 7z with LZMA/LZMA2, PPMd, BZip2, Deflate and BCJ filters, RAR 1.5–4.x and RAR5 including solid and multi-volume archives. Password-protected archives (AES-256, AES-128 for RAR 3/4) are read after entering the password; an archive with encrypted file names asks for it before opening. .7z and .rar files get the same archive icon as ZIP in the panel.
+- Pack (⌥F5) can create 7z (LZMA2, solid blocks) besides ZIP, with AES-256 encryption and optionally encrypted file names. ZIP stays the default; the format is switched by the Format popup or by the .zip/.7z extension in the path, and the dialog remains fully keyboard-operable.
+
 ## 0.8.0 – 2026-12-09
 
 - Settings › Panels: a “Panel font” button (as in Salamander) changes the font and size of names in the file list; its menu offers Default font / Custom font… (a dialog to choose the font, typeface and size 8–72 pt with a sample at the real size), the preview shows the size and font name. Text is vertically centered in the row, file icons and encryption badges grow with the font; row height, Detailed mode column widths and the cells of the Icons, Thumbnails and Tiles modes adapt to the font; the font is also saved to the settings file.

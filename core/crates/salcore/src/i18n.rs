@@ -45,6 +45,13 @@ pub const EN: &[(&str, &str)] = &[
     ("Zdrojový a cílový adresář jsou stejné.", "The source and destination folders are the same."),
     ("Položku „{}“ nelze přenést do sebe sama.", "Item “{}” cannot be transferred into itself."),
     ("Heslo pro šifrovaný archiv nesmí být prázdné.", "The password for an encrypted archive must not be empty."),
+    ("Archiv 7z nejde vytvořit ({}).", "Cannot create the 7z archive ({})."),
+    // Archivy 7z a RAR (sevenzfs.rs, rarfs.rs, pump.rs)
+    ("Archiv 7z nejde přečíst ({}).", "Cannot read the 7z archive ({})."),
+    ("Archiv nejde přečíst (dekodér skončil).", "Cannot read the archive (the decoder stopped)."),
+    ("Archiv RAR nejde přečíst ({}).", "Cannot read the RAR archive ({})."),
+    ("Data položky v archivu skončila předčasně (poškozený archiv?).", "The archive item data ended prematurely (damaged archive?)."),
+    ("Otevřený archiv je jen pro čtení – nelze do něj zapisovat ani v něm mazat a přejmenovávat.", "The open archive is read-only – you cannot write to it or delete or rename items in it."),
     ("Souborový systém nepodporuje symbolické odkazy.", "The file system does not support symbolic links."),
     // Síťová spojení (ftp.rs, sftp.rs)
     ("Nepodařilo se přeložit adresu {}: {}", "Could not resolve address {}: {}"),

@@ -697,7 +697,12 @@ func attributes(of item: Item) -> String {
     return text
 }
 
+/// Přípony archivů, které MicroCommander otevře, ale macOS je bez aplikace
+/// pro 7z/RAR nezná jako archiv (dostaly by obecnou ikonu dokumentu).
+private let archiveExtensionsWithZipIcon: Set<String> = ["7z", "rar"]
+
 /// Ikona položky seznamu: adresář / odkaz na adresář, soubor podle přípony (cache).
+/// Archiv 7z/RAR, který systém nezná, dostane ikonu ZIPu.
 func listIcon(for item: Item) -> NSImage {
     if item.isDir {
         return item.isLink ? folderLinkIcon : folderIcon
@@ -706,7 +711,10 @@ func listIcon(for item: Item) -> NSImage {
     if let cached = iconCache[ext] {
         return cached
     }
-    let type = ext.isEmpty ? UTType.data : (UTType(filenameExtension: ext) ?? .data)
+    var type = ext.isEmpty ? UTType.data : (UTType(filenameExtension: ext) ?? .data)
+    if archiveExtensionsWithZipIcon.contains(ext), !type.conforms(to: .archive) {
+        type = .zip
+    }
     let image = NSWorkspace.shared.icon(for: type)
     image.size = NSSize(width: 16, height: 16)
     iconCache[ext] = image

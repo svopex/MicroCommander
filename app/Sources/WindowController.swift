@@ -111,7 +111,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             (.edit, "square.and.pencil", tr("Upravit (F4)")),
             (.newFile, "doc.badge.plus", tr("Nový soubor (⇧F4)")),
             nil,
-            (.pack, "archivebox", tr("Zabalit do ZIP (⌥F5)")),
+            (.pack, "archivebox", tr("Zabalit do ZIP nebo 7z (⌥F5)")),
             (.unpack, "shippingbox.and.arrow.backward", tr("Rozbalit (⌥F6)")),
         ], vertical: true)
 
@@ -1100,17 +1100,67 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             return
         }
         withLocalFile(item, in: panel) { [weak self] path in
+            guard let self else { return }
             do {
-                if let archive = try Vfs.openArchiveChecked(path: path) {
+                switch try self.openArchiveAskingPassword(path: path, name: item.name) {
+                case .archive(let archive):
                     panel.navigate(Location(vfs: archive, path: "/"), nested: true, focus: item.name)
-                } else {
+                case .notArchive:
                     NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                case .cancelled:
+                    break
                 }
             } catch {
-                // ZIP, který jádro nepřečte, se nepředá potichu Archivnímu nástroji
-                // (rozbaloval by bez dotazu a neviditelně) – popis problému a nabídka.
-                self?.offerExternalUnzip(archivePath: path, name: item.name, problem: error.localizedDescription)
+                // Archiv, který jádro nepřečte, se nepředá potichu jiné aplikaci
+                // (Archivní nástroj by rozbaloval bez dotazu a neviditelně).
+                self.reportUnreadableArchive(path: path, name: item.name, error: error)
             }
+        }
+    }
+
+    /// Výsledek otevření souboru jako archivu.
+    enum ArchiveOpenResult {
+        case archive(Vfs)
+        /// Soubor archivem není.
+        case notArchive
+        /// Uživatel zrušil dotaz na heslo.
+        case cancelled
+    }
+
+    /// Otevře soubor na lokálním disku jako archiv. 7z a RAR se šifrovanými
+    /// jmény souborů nejdou bez hesla ani vypsat – dialog se na heslo zeptá
+    /// (po chybném heslu znovu) ještě před vstupem do archivu.
+    /// - Parameters:
+    ///   - path: lokální cesta k souboru
+    ///   - name: jméno souboru pro text dotazu
+    /// - Throws: chyba archivu, který nejde přečíst (poškozený, nepodporovaný)
+    func openArchiveAskingPassword(path: String, name: String) throws -> ArchiveOpenResult {
+        var password: String?
+        while true {
+            do {
+                guard let archive = try Vfs.openArchiveChecked(path: path, password: password) else { return .notArchive }
+                return .archive(archive)
+            } catch let error as CoreError where error.isPasswordRequired || error.isBadPassword {
+                let missing = tr("Archiv „%@“ má šifrovaná i jména souborů – bez hesla do něj nejde nahlédnout. Zadejte heslo:", name)
+                guard let entered = promptArchivePassword(name: name, wrong: error.isBadPassword, missingText: missing) else {
+                    return .cancelled
+                }
+                password = entered
+            }
+        }
+    }
+
+    /// Archiv, který jádro nepřečte: u ZIPu popis problému s nabídkou rozbalení
+    /// nástrojem macOS, u ostatních formátů jen popis problému.
+    /// - Parameters:
+    ///   - path: lokální cesta k archivu
+    ///   - name: jméno archivu pro text
+    ///   - error: chyba od jádra
+    private func reportUnreadableArchive(path: String, name: String, error: Error) {
+        if probeArchive(path: path) == SAL_VFS_ZIP {
+            offerExternalUnzip(archivePath: path, name: name, problem: error.localizedDescription)
+        } else {
+            showAlert(title: tr("Archiv nejde otevřít"), text: tr("„%@“ nejde otevřít:\n%@", name, error.localizedDescription))
         }
     }
 
@@ -1234,13 +1284,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
 
     /// Dialog s heslem k archivu (zadané heslo platí pro celý otevřený archiv).
     private func askPassword(for vfs: Vfs, wrong: Bool) -> Bool {
-        let text = wrong
-            ? tr("Heslo k archivu „%@“ není správné. Zadejte ho znovu:", vfs.label)
-            : tr("Archiv „%@“ obsahuje šifrované soubory (AES nebo ZipCrypto). Zadejte heslo:", vfs.label)
-        guard let password = askSecretText(title: wrong ? tr("Chybné heslo") : tr("Zaheslovaný archiv"), text: text,
-                                           warning: wrong) else { return false }
+        let missing = tr("Archiv „%@“ obsahuje šifrované soubory. Zadejte heslo:", vfs.label)
+        guard let password = promptArchivePassword(name: vfs.label, wrong: wrong, missingText: missing) else { return false }
         vfs.setPassword(password)
         return true
+    }
+
+    /// Dotaz na heslo k archivu: po chybném hesle s výstrahou, jinak s textem
+    /// `missingText` (proč je heslo potřeba).
+    /// - Parameters:
+    ///   - name: jméno archivu pro text
+    ///   - wrong: předchozí heslo bylo chybné
+    ///   - missingText: text dotazu, když heslo zatím nebylo zadané
+    /// - Returns: zadané heslo, nil = zrušeno
+    private func promptArchivePassword(name: String, wrong: Bool, missingText: String) -> String? {
+        let text = wrong ? tr("Heslo k archivu „%@“ není správné. Zadejte ho znovu:", name) : missingText
+        return askSecretText(title: wrong ? tr("Chybné heslo") : tr("Zaheslovaný archiv"), text: text, warning: wrong)
     }
 
     /// Modální dotaz na heslo ve stylu Salamandera (skryté pole, Enter = potvrdit,
@@ -1911,11 +1970,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
                                 configuration: NSWorkspace.OpenConfiguration())
     }
 
-    /// Alt+F5 – zabalení položek do nového ZIP (výchozí cíl: protější panel).
-    /// Vlastní dialog ve stylu Salamandera (cesta, Procházet…, šifrování,
-    /// přesun) místo NSSavePanelu: ten běží mimo proces aplikace, takže jeho
-    /// tlačítka ani dotaz na přepsání nejdou ovládat Tabem a Enter z dalších
-    /// polí se k němu nedostane.
+    /// Alt+F5 – zabalení položek do nového archivu ZIP nebo 7z (výchozí cíl:
+    /// protější panel, výchozí formát ZIP). Vlastní dialog ve stylu Salamandera
+    /// (cesta, Procházet…, formát, šifrování, přesun) místo NSSavePanelu: ten
+    /// běží mimo proces aplikace, takže jeho tlačítka ani dotaz na přepsání
+    /// nejdou ovládat Tabem a Enter z dalších polí se k němu nedostane.
     private func commandPack() {
         let panel = activePanel
         let items = panel.operationItems
@@ -1924,7 +1983,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         let src = panel.location.vfs
         if !ensurePassword(src) { return }
         let baseName = items.count == 1 ? splitExtension(items[0].name).base : lastComponent(panel.location.path)
-        let fileName = (baseName.isEmpty || baseName == "/" ? tr("archiv") : baseName) + ".zip"
+        let fileName = (baseName.isEmpty || baseName == "/" ? tr("archiv") : baseName) + "." + PackFormat.zip.fileExtension
         // Výchozí adresář: protější panel, jinak aktivní, jinak domovský
         // (archiv vzniká vždy na lokálním disku).
         let defaultDir = inactivePanel.location.vfs.realPath(inactivePanel.location.path)
@@ -1935,14 +1994,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         let sourcePaths = canMove ? items.compactMap { panel.localPath(of: $0.name) }
             .map { URL(fileURLWithPath: $0).standardizedFileURL.path } : []
         let options = PackOptionsView(canMove: canMove, sourcePaths: sourcePaths)
-        let dialog = PromptDialog(title: tr("Zabalit do ZIP"), message: tr("Zabalit %@ do:", describeItems(items)),
+        let dialog = PromptDialog(title: tr("Zabalit"), message: tr("Zabalit %@ do:", describeItems(items)),
                                   value: (defaultDir as NSString).appendingPathComponent(fileName),
                                   selectsBaseName: true, buttons: [tr("Zabalit")], accessory: options)
+        // Formát a přípona cíle se drží spolu: přepnutí formátu v popupu změní
+        // příponu .zip/.7z v cestě, napsaná přípona .zip/.7z přepne formát.
+        options.onFormatChange = { [weak dialog] format in
+            guard let dialog else { return }
+            dialog.text = Self.replacingArchiveExtension(of: dialog.text, with: format)
+        }
+        dialog.onTextChange = { text in
+            if let format = PackFormat.from(path: text) {
+                options.setFormat(format)
+            }
+        }
         // Procházet…: výběr adresáře (jméno archivu zůstane); NSOpenPanel jen
         // na adresáře se na přepsání neptá – to dělá až kontrola níže.
         options.onBrowse = { [weak dialog] in
             guard let dialog else { return }
-            let current = Self.packDestination(dialog.text, defaultDir: defaultDir)
+            let current = Self.packDestination(dialog.text, defaultDir: defaultDir, format: options.format)
             let open = NSOpenPanel()
             open.canChooseFiles = false
             open.canChooseDirectories = true
@@ -1957,7 +2027,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         // souboru (jádro by ho bez ptaní přepsalo). Při chybě dialog zůstane.
         dialog.shouldFinish = { [weak dialog] _ in
             guard let dialog else { return false }
-            let url = Self.packDestination(dialog.text, defaultDir: defaultDir)
+            let url = Self.packDestination(dialog.text, defaultDir: defaultDir, format: options.format)
             let parent = url.deletingLastPathComponent().path
             let disk = Vfs.localDisk
             var message = options.validationMessage(for: url)
@@ -1968,11 +2038,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
                 message = tr("„%@“ je adresář.", url.lastPathComponent)
             }
             if let message {
-                PromptDialog.show(title: tr("Zabalit do ZIP"), message: message, over: dialog.window)
+                PromptDialog.show(title: tr("Zabalit"), message: message, over: dialog.window)
                 return false
             }
             if disk.exists(url.path) {
-                return PromptDialog.show(title: tr("Zabalit do ZIP"),
+                return PromptDialog.show(title: tr("Zabalit"),
                                          message: tr("„%@“ už existuje. Chcete ho nahradit?", url.lastPathComponent),
                                          buttons: [tr("Nahradit")], showsCancel: true, over: dialog.window) == 0
             }
@@ -1982,11 +2052,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         focusActivePanel()
         guard response == 0 else { return }
         // Text pole se po zavření nemění – stejný cíl, jaký prošel kontrolou.
-        let url = Self.packDestination(dialog.text, defaultDir: defaultDir)
+        let url = Self.packDestination(dialog.text, defaultDir: defaultDir, format: options.format)
 
         let dir = panel.location.path
         let names = items.map(\.name)
+        let format = options.format
         let encryption = options.encryption
+        let encryptNames = options.encryptNames
         let move = options.moveToArchive
         func pack() {
             // Archiv je hotový (chyba pak nastala až při mazání originálů
@@ -1995,8 +2067,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             let title = move ? tr("Přesun %@ do archivu „%@“", describeItems(items), url.lastPathComponent)
                              : tr("Zabalování %@ do „%@“", describeItems(items), url.lastPathComponent)
             beginProgress(title: title, details: [tr("Z: %@", panel.displayPath), tr("Do: %@", url.path)]) { state in
-                try corePackZip(src: src, srcDir: dir, names: names, dest: url.path,
-                                encryption: encryption, state: state)
+                try Self.packArchive(src: src, srcDir: dir, names: names, dest: url.path, format: format,
+                                     encryption: encryption, encryptNames: encryptNames, state: state)
                 // Přesun: originály se mažou trvale a až po úspěšném zabalení.
                 if move {
                     packed = true
@@ -2027,15 +2099,46 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
     }
 
     /// Cílový archiv podle textu z dialogu ⌥F5: ~ = domovský adresář, relativní
-    /// cesta vůči výchozímu adresáři, bez přípony se doplní „.zip“.
+    /// cesta vůči výchozímu adresáři, bez přípony se doplní přípona formátu.
     /// - Parameters:
     ///   - typed: text z pole dialogu
     ///   - defaultDir: výchozí adresář (protější panel)
-    private static func packDestination(_ typed: String, defaultDir: String) -> URL {
+    ///   - format: zvolený formát archivu
+    private static func packDestination(_ typed: String, defaultDir: String, format: PackFormat) -> URL {
         let path = resolveTypedPath(typed.trimmingCharacters(in: .whitespaces),
                                     in: Location(vfs: Vfs.localDisk, path: defaultDir))
         let url = URL(fileURLWithPath: path)
-        return url.pathExtension.isEmpty ? url.appendingPathExtension("zip") : url
+        return url.pathExtension.isEmpty ? url.appendingPathExtension(format.fileExtension) : url
+    }
+
+    /// Cesta s příponou podle formátu: přípona .zip/.7z (bez ohledu na velikost
+    /// písmen) se nahradí, jiná přípona či cesta bez ní zůstane beze změny.
+    /// - Parameters:
+    ///   - path: text cesty z dialogu
+    ///   - format: nový formát
+    private static func replacingArchiveExtension(of path: String, with format: PackFormat) -> String {
+        guard PackFormat.from(path: path) != nil else { return path }
+        return ((path as NSString).deletingPathExtension as NSString).appendingPathExtension(format.fileExtension) ?? path
+    }
+
+    /// Zabalí položky do archivu zvoleného formátu se zvoleným šifrováním.
+    /// - Parameters:
+    ///   - src, srcDir, names: zdrojové VFS, adresář a jména položek
+    ///   - dest: cílová cesta archivu na lokálním disku
+    ///   - format: ZIP nebo 7z
+    ///   - encryption: šifrování z dialogu (u 7z jen AES-256 nebo žádné)
+    ///   - encryptNames: u 7z šifrovat i jména souborů
+    ///   - state: průběh a zrušení
+    private static func packArchive(src: Vfs, srcDir: String, names: [String], dest: String, format: PackFormat,
+                                    encryption: ZipEncryption, encryptNames: Bool, state: ProgressState) throws {
+        switch format {
+        case .zip:
+            try corePackZip(src: src, srcDir: srcDir, names: names, dest: dest, encryption: encryption, state: state)
+        case .sevenZip:
+            let password = encryption.password
+            try corePack7z(src: src, srcDir: srcDir, names: names, dest: dest, password: password.isEmpty ? nil : password,
+                           encryptNames: encryptNames, state: state)
+        }
     }
 
     /// Alt+F6 – rozbalení archivu pod kurzorem do protějšího panelu.
@@ -2045,20 +2148,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         guard let item = panel.currentItem, !item.isDir else { return }
         // Archiv, který jádro nepřečte, dostane popis problému a nabídku rozbalit ho
         // nástrojem macOS; soubor, který archivem není, jen hlášku.
-        let notSupported = tr("„%@“ není podporovaný archiv (ZIP, TAR, TAR.GZ) na lokálním disku.", item.name)
+        let notSupported = tr("„%@“ není podporovaný archiv (ZIP, TAR, TAR.GZ, 7z, RAR) na lokálním disku.", item.name)
         guard let path = panel.localPath(of: item.name) else {
             showAlert(title: tr("Rozbalit"), text: notSupported)
             return
         }
         let archive: Vfs
         do {
-            guard let opened = try Vfs.openArchiveChecked(path: path) else {
+            switch try openArchiveAskingPassword(path: path, name: item.name) {
+            case .archive(let opened):
+                archive = opened
+            case .notArchive:
                 showAlert(title: tr("Rozbalit"), text: notSupported)
                 return
+            case .cancelled:
+                return
             }
-            archive = opened
         } catch {
-            offerExternalUnzip(archivePath: path, name: item.name, problem: error.localizedDescription)
+            reportUnreadableArchive(path: path, name: item.name, error: error)
             return
         }
         guard target.location.vfs.writable else {

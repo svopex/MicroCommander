@@ -567,7 +567,7 @@ final class PanelController: NSObject {
     /// - Returns: nil = bez odznaku (nešifrovaná položka v archivu, jiný soubor
     ///   než .zip, soubor mimo lokální disk nebo ještě nezjištěno)
     func encryptionInfo(for item: Item) -> EncryptionInfo? {
-        EncryptionInfo(item: item) ?? zipEncryption[item.name]
+        EncryptionInfo(item: item, archiveKind: location.vfs.kind) ?? zipEncryption[item.name]
     }
 
     /// Zjistí na pozadí šifrování souborů .zip v právě načteném adresáři
@@ -851,8 +851,7 @@ final class PanelController: NSObject {
     func displayPath(for path: String) -> String {
         let vfs = location.vfs
         // Zanořený archiv na lokálním disku: cesta souboru archivu + cesta uvnitř.
-        if let parent = parentLocations.last, parent.location.vfs.kind == SAL_VFS_LOCAL,
-           vfs.kind == SAL_VFS_ZIP || vfs.kind == SAL_VFS_TAR {
+        if let parent = parentLocations.last, parent.location.vfs.kind == SAL_VFS_LOCAL, vfs.isArchive {
             let archive = joinPath(parent.location.vfs.realPath(parent.location.path) ?? parent.location.path,
                                    parent.focus)
             return archive + (path == "/" ? "" : path)

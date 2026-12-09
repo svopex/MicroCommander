@@ -29,11 +29,17 @@ struct EncryptionInfo: Equatable {
     var plainExamples: [String] = []
     /// Popis problému archivu, který nejde přečíst (od jádra); nil = archiv je v pořádku.
     var problem: String?
+    /// Druh archivu (SAL_VFS_*): u položek 7z a RAR se texty liší od ZIPu
+    /// (jiné AES, slabá šifra starého RAR místo ZipCrypto, šifrovaná jména).
+    var archiveKind: Int32 = SAL_VFS_ZIP
 
     /// Šifrování položky otevřeného archivu podle jejích příznaků.
-    /// - Parameter item: položka výpisu; nil, pokud není šifrovaná
-    init?(item: Item) {
+    /// - Parameters:
+    ///   - item: položka výpisu; nil, pokud není šifrovaná
+    ///   - archiveKind: druh otevřeného archivu (SAL_VFS_*)
+    init?(item: Item, archiveKind: Int32) {
         guard item.isEncrypted else { return nil }
+        self.archiveKind = archiveKind
         // Kód metody z příznaků; neznámý kód se bere jako ZipCrypto (slabší varianta).
         switch item.encryptionMethod {
         case SAL_ENC_AES256: aes256 = 1
@@ -92,6 +98,9 @@ struct EncryptionInfo: Equatable {
         return plain > 0 ? .partial : .aes
     }
 
+    /// Položka archivu RAR (slabá šifra je tu stará šifra RAR, ne ZipCrypto).
+    private var isRar: Bool { archiveKind == SAL_VFS_RAR }
+
     /// Název použitého AES (jedna síla „AES-256“, víc sil „AES-128/256“). Volá se jen
     /// bez ZipCrypto – šifrované soubory jsou pak nutně AES.
     private var aesName: String {
@@ -103,7 +112,7 @@ struct EncryptionInfo: Equatable {
         switch protection {
         case .unreadable: return tr("Archiv nejde přečíst")
         case .none: return tr("Archiv není chráněný heslem")
-        case .zipCrypto: return tr("Slabé šifrování ZipCrypto")
+        case .zipCrypto: return isRar ? tr("Slabé šifrování starého RAR") : tr("Slabé šifrování ZipCrypto")
         case .partial: return tr("Archiv je šifrovaný jen částečně")
         case .aes: return tr("Šifrováno %@", aesName)
         }
@@ -116,7 +125,8 @@ struct EncryptionInfo: Equatable {
         case .none: return tr("nešifrováno (bez hesla)")
         case .zipCrypto, .partial, .aes: break
         }
-        var text = zipCrypto > 0 ? tr("šifrováno – ZipCrypto (slabé)") : tr("šifrováno – %@", aesName)
+        let weak = isRar ? tr("šifrováno – stará šifra RAR (slabé)") : tr("šifrováno – ZipCrypto (slabé)")
+        var text = zipCrypto > 0 ? weak : tr("šifrováno – %@", aesName)
         // U částečně šifrovaného archivu i poměr šifrovaných souborů.
         if plain > 0 {
             text += tr(", jen %@ z %@ souborů", String(encryptedCount), String(encryptedCount + plain))
@@ -145,7 +155,9 @@ struct EncryptionInfo: Equatable {
             return paragraphs
         }
         var paragraphs: [String] = []
-        if zipCrypto > 0 {
+        if zipCrypto > 0, isRar {
+            paragraphs.append(tr("Šifra archivů RAR 1.5 a 2.0 je slabá a prolomitelná bez ohledu na sílu hesla; RAR 3 a novější používá AES."))
+        } else if zipCrypto > 0 {
             paragraphs.append(tr("Tradiční šifrování ZIP (ZipCrypto) je prolomitelné: kdo zná asi 12 bajtů obsahu některého souboru (např. hlavičku známého formátu), dešifruje archiv bez hesla – bez ohledu na sílu hesla. Komprese útok jen mírně ztíží."))
         }
         if plain > 0 {
@@ -161,16 +173,21 @@ struct EncryptionInfo: Equatable {
             }
         }
         if zipCrypto == 0 {
-            paragraphs.append(tr("%@ je silné šifrování (WinZip AES); bezpečnost závisí na síle hesla.", aesName))
+            paragraphs.append(archiveKind == SAL_VFS_ZIP
+                ? tr("%@ je silné šifrování (WinZip AES); bezpečnost závisí na síle hesla.", aesName)
+                : tr("%@ je silné šifrování; bezpečnost závisí na síle hesla.", aesName))
         }
         // Nešifrované odkazy prozradí jen cíl, proto odznak nezčervená – jen se uvedou.
         if symlinks > 0 {
             paragraphs.append(tr("Symbolické odkazy (%@×) nejsou šifrované – prozradí ale jen cestu, kam odkaz vede, ne obsah souborů.", String(symlinks)))
         }
-        paragraphs.append(tr("Jména souborů, velikosti a data změn zůstávají viditelná i bez hesla."))
+        // 7z a RAR umí šifrovat i hlavičky – pak bez hesla nejdou vidět ani jména.
+        paragraphs.append(archiveKind != SAL_VFS_ZIP
+            ? tr("Jména souborů, velikosti a data změn jsou bez hesla viditelná, pokud archiv nemá šifrovaná i jména souborů.")
+            : tr("Jména souborů, velikosti a data změn zůstávají viditelná i bez hesla."))
         // Počty souborů podle metody mají smysl jen u celého archivu.
         if isArchive {
-            let counts = [(zipCrypto, "ZipCrypto"), (aes128, "AES-128"), (aes192, "AES-192"), (aes256, "AES-256")]
+            let counts = [(zipCrypto, isRar ? "RAR 2.0" : "ZipCrypto"), (aes128, "AES-128"), (aes192, "AES-192"), (aes256, "AES-256")]
                 .filter { $0.0 > 0 }
                 .map { tr("%@× %@", String($0.0), $0.1) }
                 + (plain > 0 ? [tr("%@× nešifrováno", String(plain))] : [])

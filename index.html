@@ -117,7 +117,7 @@
         "name": "Podporuje FTP, SFTP a archivy jako Salamander?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Ano. FTP a SFTP s uloženými servery a hesly v Klíčence; SFTP s přihlášením heslem, klíčem (ed25519, ECDSA, RSA) i přes ssh-agent. ZIP, TAR a TAR.GZ se otevírají jako adresář a ZIP lze vytvářet i se šifrováním AES-256 nebo ZipCrypto. Archivy jsou zatím jen pro čtení, 7z, RAR a FTPS podporované nejsou."
+          "text": "Ano. FTP a SFTP s uloženými servery a hesly v Klíčence; SFTP s přihlášením heslem, klíčem (ed25519, ECDSA, RSA) i přes ssh-agent. ZIP, TAR, TAR.GZ, 7z a RAR se otevírají jako adresář, i zaheslované (AES); ZIP a 7z lze vytvářet i se šifrováním AES-256. Archivy jsou jen pro čtení, FTPS podporované není."
         }
       },
       {
@@ -300,8 +300,9 @@
         <article class="card">
           <svg viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
           <h3>Archivy</h3>
-          <p>ZIP, TAR a TAR.GZ se otevírají jako adresář. Vytváření ZIP se šifrováním
-            AES-256 nebo ZipCrypto a čtení zaheslovaných archivů; odznak u šifrovaných
+          <p>ZIP, TAR, TAR.GZ, 7z a RAR se otevírají jako adresář, i zaheslované (AES,
+            u 7z a RAR i se šifrovanými jmény souborů). Vytváření ZIP se šifrováním
+            AES-256 nebo ZipCrypto a 7z s AES-256; odznak u šifrovaných
             ZIP upozorní na slabé ZipCrypto (červený) nebo potvrdí AES (zelený), ZIP bez
             hesla má odznak přeškrtnutý a ZIP, který nejde přečíst, vykřičník s popisem problému.</p>
         </article>
@@ -368,7 +369,7 @@
         </article>
         <article class="switch-item">
           <h3>Co zatím chybí</h3>
-          <p>Pluginy, formáty 7z a RAR a FTPS. Archivy jsou jen pro čtení – nové ZIP
+          <p>Pluginy a FTPS. Archivy jsou jen pro čtení – nové ZIP a 7z
             však vytvoříte. F-klávesy na klávesnici Macu vyžadují <kbd>Fn</kbd>.</p>
         </article>
       </div>
@@ -415,9 +416,9 @@
         <details class="faq-item">
           <summary><h3>Podporuje FTP, SFTP a archivy jako Salamander?</h3></summary>
           <p>Ano. FTP a SFTP s uloženými servery a hesly v Klíčence; SFTP s přihlášením heslem,
-            klíčem (ed25519, ECDSA, RSA) i přes ssh-agent. ZIP, TAR a TAR.GZ se otevírají jako
-            adresář a ZIP lze vytvářet i se šifrováním AES-256 nebo ZipCrypto. Archivy jsou
-            zatím jen pro čtení, 7z, RAR a FTPS podporované nejsou.</p>
+            klíčem (ed25519, ECDSA, RSA) i přes ssh-agent. ZIP, TAR, TAR.GZ, 7z a RAR se otevírají
+            jako adresář, i zaheslované (AES); ZIP a 7z lze vytvářet i se šifrováním AES-256.
+            Archivy jsou jen pro čtení, FTPS podporované není.</p>
         </details>
         <details class="faq-item">
           <summary><h3>Je MicroCommander zdarma?</h3></summary>
@@ -455,7 +456,7 @@
         <div class="layer core">
           <span class="tag">Rust</span>
           <h3>Jádro salcore</h3>
-          <p>Lokální disk, ZIP, TAR, FTP a SFTP za společným rozhraním, operace,
+          <p>Lokální disk, ZIP, TAR, 7z, RAR, FTP a SFTP za společným rozhraním, operace,
             hledání a balení archivů.</p>
         </div>
       </div>

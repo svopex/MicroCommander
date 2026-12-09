@@ -213,7 +213,7 @@ extension Command {
         case .driveRight: return tr("Disk v pravém panelu")
         case .editPlaces: return tr("Upravit nabídku disků")
         case .driveInfo: return tr("Informace o jednotce")
-        case .pack: return tr("Zabalit do ZIP")
+        case .pack: return tr("Zabalit")
         case .unpack: return tr("Rozbalit")
         case .find: return tr("Vyhledat soubory a adresáře")
         case .calcSize: return tr("Spočítat velikost")

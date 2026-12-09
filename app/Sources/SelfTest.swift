@@ -56,7 +56,7 @@ final class UISelfTest {
         return findSubview(of: content, type: NSSecureTextField.self)
     }
 
-    /// Volby otevřeného dialogu Zabalit do ZIP (nil = dialog není otevřený).
+    /// Volby otevřeného dialogu Zabalit (nil = dialog není otevřený).
     private func modalPackOptions() -> PackOptionsView? {
         guard let content = NSApp.modalWindow?.contentView else { return nil }
         return findSubview(of: content, type: PackOptionsView.self)
@@ -553,7 +553,7 @@ final class UISelfTest {
             let text = try? String(contentsOfFile: self.root + "/dst/b.txt", encoding: .utf8)
             self.check(text == "obsah b.txt\n", "soubor z AES archivu rozbalen se správným obsahem")
         }))
-        // 13) ⌥F5 Zabalit do ZIP: vlastní dialog – pořadí Tabu přes všechny volby
+        // 13) ⌥F5 Zabalit: vlastní dialog – pořadí Tabu přes všechny volby
         //     a tlačítka, přesun do archivu (originály zmizí), odmítnutí přepsání
         //     Tabem na Zrušit + Enterem.
         let packDir = root + "/pk"
@@ -584,12 +584,13 @@ final class UISelfTest {
         steps.append((ready: { self.modalPackOptions() != nil }, action: {
             guard let window = NSApp.modalWindow, let options = self.modalPackOptions(),
                   let field = self.modalPathField() else {
-                self.check(false, "⌥F5 otevře dialog Zabalit do ZIP")
+                self.check(false, "⌥F5 otevře dialog Zabalit")
                 return
             }
             self.check(field.stringValue == packArchive, "⌥F5: výchozí cíl je protější panel (\(field.stringValue))")
-            // Pořadí Tabu: pole cesty → Procházet… → Šifrování → (hesla a Zobrazit
-            // heslo jsou bez šifrování vypnuté) → Přesunout → Zabalit → Zrušit → zpět na pole.
+            // Pořadí Tabu: pole cesty → Procházet… → Formát → Šifrování → (hesla,
+            // Zobrazit heslo a Šifrovat jména jsou bez šifrování vypnuté) → Přesunout
+            // → Zabalit → Zrušit → zpět na pole.
             window.recalculateKeyViewLoop()
             var chain: [String] = []
             var view: NSView? = field
@@ -603,8 +604,19 @@ final class UISelfTest {
                 }
                 view = view?.nextValidKeyView
             } while view != nil && view !== field && chain.count < 12
-            self.check(chain == ["pole", "Procházet…", "popup", "checkbox", "Zabalit", "Zrušit"],
+            self.check(chain == ["pole", "Procházet…", "popup", "popup", "checkbox", "Zabalit", "Zrušit"],
                        "⌥F5: Tab prochází všechny volby i tlačítka (\(chain))")
+            // Formát: výchozí ZIP; popup 7z změní příponu cesty a napsaná přípona
+            // .zip přepne formát zpět (bez dalšího přenastavování).
+            self.check(options.format == .zip, "⌥F5: výchozí formát je ZIP")
+            let formatPopup = self.allSubviews(of: options).lazy.compactMap { $0 as? NSPopUpButton }
+                .first { $0.identifier == PackOptionsView.formatPopupID }
+            formatPopup?.selectItem(at: PackFormat.sevenZip.rawValue)
+            if let formatPopup { formatPopup.sendAction(formatPopup.action, to: formatPopup.target) }
+            self.check(field.stringValue == self.root + "/dst/pk.7z", "⌥F5: formát 7z změní příponu cesty (\(field.stringValue))")
+            field.stringValue = self.root + "/dst/pk.zip"
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+            self.check(options.format == .zip, "⌥F5: přípona .zip v cestě přepne formát na ZIP")
             // Checkbox přesunu podle identifikátoru (Zobrazit heslo je také KeyLoopButton).
             let moveCheckbox = self.allSubviews(of: options).lazy.compactMap { $0 as? NSButton }
                 .first { $0.identifier == PackOptionsView.moveCheckboxID }

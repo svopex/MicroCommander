@@ -84,6 +84,11 @@ impl From<io::Error> for SalError {
     /// Mapuje systémové IO chyby na sémantické kódy jádra,
     /// aby UI mohlo reagovat podle druhu chyby.
     fn from(err: io::Error) -> Self {
+        // Chyba jádra zabalená do io::Error (čtecí streamy archivů hlásí přes
+        // Read např. chybné heslo) se vybalí beze změny, aby UI dostalo její kód.
+        if let Some(inner) = err.get_ref().and_then(|inner| inner.downcast_ref::<SalError>()) {
+            return inner.clone();
+        }
         match err.kind() {
             io::ErrorKind::NotFound => SalError::NotFound,
             io::ErrorKind::AlreadyExists => SalError::AlreadyExists,

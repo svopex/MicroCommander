@@ -41,6 +41,8 @@ extern "C" {
 #define SAL_VFS_TAR 3
 #define SAL_VFS_FTP 4
 #define SAL_VFS_SFTP 5
+#define SAL_VFS_7Z 6
+#define SAL_VFS_RAR 7
 
 /* Příznaky položky ve výpisu. */
 #define SAL_FLAG_DIR 1
@@ -53,7 +55,7 @@ extern "C" {
 #define SAL_ENC_SHIFT 5
 #define SAL_ENC_MASK 0x7
 #define SAL_ENC_NONE 0
-#define SAL_ENC_ZIPCRYPTO 1 /* tradiční ZipCrypto – slabé */
+#define SAL_ENC_ZIPCRYPTO 1 /* tradiční ZipCrypto (i stará šifra RAR 1.5/2.0) – slabé */
 #define SAL_ENC_AES128 2
 #define SAL_ENC_AES192 3
 #define SAL_ENC_AES256 4
@@ -119,7 +121,14 @@ SalVfs *sal_open_local(const char *root);
 /* Otevření archivu jako VFS (jen pro čtení). Vrací NULL při selhání. */
 /* Archiv, který nejde přečíst, vrací NULL a popis problému v `err`. */
 SalVfs *sal_open_zip(const char *archive_path, char *err, size_t err_len);
-SalVfs *sal_open_tar(const char *archive_path); /* .tar i .tar.gz */
+/* Otevření libovolného podporovaného archivu (ZIP, TAR, 7z, RAR) podle obsahu
+ * souboru, volitelně s heslem (NULL = bez hesla). Heslo je nutné u 7z a RAR
+ * se šifrovanými hlavičkami (jména souborů); jinak se uloží pro čtení
+ * šifrovaných položek. Při selhání vrací NULL, do `code` (může být NULL)
+ * zapíše kód chyby (SAL_ERR_PASSWORD_REQUIRED / SAL_ERR_BAD_PASSWORD /
+ * jiný záporný kód; SAL_OK = soubor archivem není) a do `err` popis. */
+SalVfs *sal_open_archive(const char *archive_path, const char *password, int32_t *code,
+                         char *err, size_t err_len);
 
 /* Připojení FTP / SFTP. Vrací NULL při selhání (text v err). */
 SalVfs *sal_connect_ftp(const char *host, uint16_t port, const char *user,
@@ -216,7 +225,7 @@ int32_t sal_find_ex(SalVfs *vfs, const char *root, const char *mask, uint32_t fl
                     char *err, size_t err_len);
 
 /* Detekce archivu podle obsahu souboru: 0 = není, SAL_VFS_ZIP, SAL_VFS_TAR
- * (TAR i TAR.GZ; samostatný gzip bez TAR uvnitř archiv není). */
+ * (TAR i TAR.GZ; samostatný gzip bez TAR uvnitř archiv není), SAL_VFS_7Z, SAL_VFS_RAR. */
 int32_t sal_probe_archive(const char *path);
 
 /* Šifrování souborů ZIP archivu na lokálním disku bez jeho otevření
@@ -236,6 +245,13 @@ int32_t sal_pack_zip(SalVfs *src, const char *src_dir, const char *const *names,
                      const char *dest_zip, int32_t encryption, const char *password,
                      const SalProgress *progress, char *err, size_t err_len);
 
+/* Vytvoření 7z archivu (LZMA2, solidní bloky) z vybraných položek libovolného
+ * VFS. password NULL nebo "" = bez šifrování, jinak AES-256; encrypt_names != 0
+ * šifruje i hlavičky (jména souborů), jen s heslem. */
+int32_t sal_pack_7z(SalVfs *src, const char *src_dir, const char *const *names, size_t count,
+                    const char *dest_7z, const char *password, int32_t encrypt_names,
+                    const SalProgress *progress, char *err, size_t err_len);
+
 /* Výběr podle masky (stejná pravidla jako hledání: *, ?, #, skupiny ; a vyloučení |):
  * do out_matches[i] zapíše 1, pokud names[i] masce vyhovuje, jinak 0.
  * Chybná maska vrací chybu s textem v err. */
@@ -243,7 +259,7 @@ int32_t sal_mask_select(const char *mask, const char *const *names, size_t count
                         uint8_t *out_matches, char *err, size_t err_len);
 
 /* Heslo pro čtení šifrovaných položek archivu (NULL = zapomenout).
- * Vrací 1, pokud VFS hesla podporuje (ZIP), jinak 0. */
+ * Vrací 1, pokud VFS hesla podporuje (ZIP, 7z, RAR), jinak 0. */
 int32_t sal_vfs_set_password(SalVfs *vfs, const char *password);
 
 /* Obsahuje VFS šifrované položky? 1 = ano, 0 = ne. */

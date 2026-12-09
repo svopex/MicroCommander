@@ -15,6 +15,13 @@ crate-type = ["rlib", "cdylib"]
 zip = { version = "4", default-features = false, features = ["deflate", "time", "aes-crypto"] }
 # Dekomprese gzip pro .tar.gz (TAR čte vlastní parser v tarfs.rs).
 flate2 = "1"
+# Archivy 7z (čistý Rust): čtení i vytváření, LZMA/LZMA2, PPMd, BZip2, Deflate,
+# šifrování AES-256 obsahu i hlaviček (jména souborů). Bez Zstd/Brotli/LZ4
+# (C knihovny nebo vzácné metody 7-Zip forků).
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["aes256", "compress", "ppmd", "bzip2", "deflate"] }
+# Archivy RAR (čistý Rust, BSD-2): čtení RAR 1.3–4.x a RAR5/RAR7 včetně solid
+# archivů a šifrování (RAR 2.0, AES-128 u RAR 3/4, AES-256 u RAR5, šifrované hlavičky).
+rar-rs = { version = "0.19", default-features = false }
 # FTP klient (čisté FTP, pasivní mód); synchronní API je výchozí,
 # async/TLS features nepotřebujeme.
 suppaftp = { version = "6", default-features = false }

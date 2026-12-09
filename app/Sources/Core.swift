@@ -25,6 +25,8 @@ let SAL_VFS_ZIP: Int32 = 2
 let SAL_VFS_TAR: Int32 = 3
 let SAL_VFS_FTP: Int32 = 4
 let SAL_VFS_SFTP: Int32 = 5
+let SAL_VFS_7Z: Int32 = 6
+let SAL_VFS_RAR: Int32 = 7
 let SAL_FLAG_DIR: UInt32 = 1
 let SAL_FLAG_LINK: UInt32 = 2
 let SAL_FLAG_HIDDEN: UInt32 = 4
@@ -192,20 +194,32 @@ final class Vfs {
         try? openZipChecked(path: path)
     }
 
-    /// TAR / TAR.GZ archiv jako VFS.
-    static func openTar(path: String) -> Vfs? {
-        path.withCString { wrap(sal_open_tar($0)) }
-    }
-
-    /// Otevře soubor na disku jako archivní VFS, pokud to archiv je (pozná se
-    /// podle obsahu); nil = není archiv. ZIP, který nejde přečíst, hodí chybu
-    /// s popisem problému (UI ho pak nepředá potichu jiné aplikaci).
-    static func openArchiveChecked(path: String) throws -> Vfs? {
-        switch probeArchive(path: path) {
-        case SAL_VFS_ZIP: return try openZipChecked(path: path)
-        case SAL_VFS_TAR: return openTar(path: path)
-        default: return nil
+    /// Otevře soubor na disku jako archivní VFS (ZIP, TAR, 7z, RAR), pokud to
+    /// archiv je (formát pozná jádro podle obsahu); nil = není archiv. Archiv,
+    /// který nejde přečíst, hodí chybu s popisem problému (UI ho pak nepředá
+    /// potichu jiné aplikaci); 7z a RAR se šifrovanými hlavičkami bez hesla
+    /// (nebo s chybným) hodí chybu s kódem SAL_ERR_PASSWORD_REQUIRED /
+    /// SAL_ERR_BAD_PASSWORD – volající se zeptá a zkusí to znovu s `password`.
+    /// - Parameters:
+    ///   - path: lokální cesta k souboru
+    ///   - password: heslo (nutné u šifrovaných hlaviček, jinak platí pro čtení
+    ///     šifrovaných souborů); nil = bez hesla
+    static func openArchiveChecked(path: String, password: String? = nil) throws -> Vfs? {
+        let errSize = 1024
+        var err = [CChar](repeating: 0, count: errSize)
+        var code: Int32 = SAL_OK
+        // Prázdné heslo jádro bere jako „bez hesla“.
+        let raw = path.withCString { pathC in
+            (password ?? "").withCString { sal_open_archive(pathC, $0, &code, &err, errSize) }
         }
+        guard let vfs = wrap(raw) else {
+            if code == SAL_OK { return nil }
+            throw CoreError.code(code, String(cString: err))
+        }
+        // Heslo zadané při otevření zná i UI (ensurePassword se pak už neptá);
+        // jádro ho už má.
+        vfs.password = password
+        return vfs
     }
 
     /// Jako openArchiveChecked, ale archiv, který nejde otevřít, vrací nil.
@@ -282,6 +296,9 @@ final class Vfs {
 
     /// Druh VFS (pro rozhodování UI – např. zakázání zápisu do archivu).
     var kind: Int32 { sal_vfs_kind(ptr) }
+
+    /// Je to archiv otevřený ze souboru (ZIP, TAR, 7z, RAR)?
+    var isArchive: Bool { [SAL_VFS_ZIP, SAL_VFS_TAR, SAL_VFS_7Z, SAL_VFS_RAR].contains(kind) }
 
     /// Podporuje zápis (archivy ne).
     var writable: Bool { sal_vfs_writable(ptr) != 0 }
@@ -679,6 +696,32 @@ func corePackZip(src: Vfs, srcDir: String, names: [String], dest: String,
     guard code == SAL_OK else { throw CoreError.code(code, String(cString: err)) }
 }
 
+/// Vytvoření 7z archivu (LZMA2) z položek libovolného VFS.
+/// - Parameters:
+///   - src, srcDir, names: zdrojové VFS, adresář a jména vybraných položek
+///   - dest: cílový archiv na lokálním disku
+///   - password: heslo pro AES-256; nil = bez šifrování
+///   - encryptNames: šifrovat i jména souborů (jen s heslem)
+///   - state: průběh a zrušení
+func corePack7z(src: Vfs, srcDir: String, names: [String], dest: String,
+                password: String?, encryptNames: Bool, state: ProgressState) throws {
+    var err = [CChar](repeating: 0, count: 1024)
+    var progress = makeProgress(state)
+    let code = srcDir.withCString { srcDirC in
+        dest.withCString { destC in
+            withNameArray(names) { namesPtr, count in
+                withUnsafePointer(to: &progress) { progressPtr in
+                    (password ?? "").withCString { passwordC in
+                        sal_pack_7z(src.ptr, srcDirC, namesPtr, count, destC, passwordC,
+                                    encryptNames ? 1 : 0, progressPtr, &err, 1024)
+                    }
+                }
+            }
+        }
+    }
+    guard code == SAL_OK else { throw CoreError.code(code, String(cString: err)) }
+}
+
 /// Výsledek hledání – jedna položka.
 struct FindResult {
     /// Archiv, ve kterém položka leží (cesta ve prohledávaném VFS); nil =
@@ -738,7 +781,7 @@ struct FindSpec {
     var mask: String
     /// Včetně podadresářů.
     var subdirs: Bool
-    /// Prohledat i archivy na lokálním disku (ZIP, TAR, TAR.GZ podle přípony).
+    /// Prohledat i archivy na lokálním disku (ZIP, TAR, TAR.GZ, 7z, RAR podle přípony).
     var archives = false
     /// Hledaný obsah (nil = bez hledání v souboru); u HEX režimu už bajty.
     var content: [UInt8]?
@@ -851,7 +894,7 @@ func coreMaskSelect(mask: String, names: [String]) throws -> [Bool] {
 }
 
 /// Detekce archivu podle obsahu souboru (pro otevírání Enterem).
-/// Vrací SAL_VFS_ZIP / SAL_VFS_TAR / 0.
+/// Vrací SAL_VFS_ZIP / SAL_VFS_TAR / SAL_VFS_7Z / SAL_VFS_RAR / 0.
 func probeArchive(path: String) -> Int32 {
     path.withCString { sal_probe_archive($0) }
 }

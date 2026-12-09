@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use crate::error::{SalError, SalResult};
 use crate::local::LocalFs;
-use crate::vfs::{join_path, normalize_vfs_path, Vfs, VfsItem, VfsItemKind, VfsReadStream, VfsWriteStream};
+use crate::vfs::{join_path, normalize_vfs_path, sort_by_read_order, Vfs, VfsItem, VfsItemKind, VfsReadStream, VfsWriteStream};
 
 /// Velikost přenosového bufferu pro streamované kopírování.
 const COPY_BUFFER_SIZE: usize = 256 * 1024;
@@ -53,15 +53,6 @@ pub struct TransferStats {
     pub dirs: u64,
     pub bytes: u64,
     pub skipped: u64,
-}
-
-/// Celková velikost vybraných položek adresáře `src_dir` (adresáře
-/// rekurzivně) pro procentuální průběh; nečitelné části se nepočítají.
-pub(crate) fn measure_total(src: &dyn Vfs, src_dir: &str, names: &[&str]) -> u64 {
-    match src.list(src_dir) {
-        Ok(items) => select_items(&items, names).into_iter().map(|item| measure_item(src, src_dir, item)).sum(),
-        Err(_) => 0,
-    }
 }
 
 /// Velikost položky adresáře `dir` (adresář = součet obsahu rekurzivně).
@@ -255,7 +246,9 @@ impl Transfer<'_> {
             self.stats.dirs += 1;
         }
         let mut complete = true;
-        for child in self.src.list(src_path)? {
+        let mut children = self.src.list(src_path)?;
+        sort_by_read_order(self.src, src_path, &mut children, |child| &child.name);
+        for child in children {
             let child_src = join_path(src_path, &child.name);
             let child_dst = join_path(dst_path, &child.name);
             complete &= self.transfer_item(&child, &child_src, &child_dst, dst_exists)?;
@@ -430,8 +423,10 @@ pub(crate) fn transfer_items(
         followed_links: 0,
     };
     // Položky jsou v pořadí `names` (chybějící jméno skončilo chybou výše),
-    // cílová jména se tedy párují podle pořadí.
-    for (item, dst_name) in items.into_iter().zip(dst_names) {
+    // cílová jména se tedy párují podle pořadí; pak se seřadí podle pořadí dat.
+    let mut pairs: Vec<(&VfsItem, &&str)> = items.into_iter().zip(dst_names).collect();
+    sort_by_read_order(src, src_dir, &mut pairs, |(item, _)| &item.name);
+    for (item, dst_name) in pairs {
         let src_path = join_path(src_dir, &item.name);
         let dst_path = join_path(dst_dir, dst_name);
         transfer.transfer_item(item, &src_path, &dst_path, true)?;

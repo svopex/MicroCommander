@@ -640,8 +640,8 @@ final class FindWindowController: NSWindowController, NSWindowDelegate, NSTableV
         // Archivy se prohledávají jen na lokálním disku (archiv se otevírá ze souboru).
         archivesBox.isEnabled = vfs.kind == SAL_VFS_LOCAL
         archivesBox.toolTip = archivesBox.isEnabled
-            ? tr("Prohledá i obsah archivů ZIP, TAR a TAR.GZ (soubory .zip, .jar, .tar, .tgz, .tar.gz). "
-                + "Zaheslované soubory se při hledání v obsahu přeskočí, archiv v archivu se neotevírá.")
+            ? tr("Prohledá i obsah archivů ZIP, TAR, TAR.GZ, 7z a RAR (soubory .zip, .jar, .tar, .tgz, .tar.gz, .7z, .rar). "
+                + "Zaheslované soubory se při hledání v obsahu přeskočí, archivy se šifrovanými jmény souborů a archiv v archivu se neotevírají.")
             : tr("Archivy se prohledávají jen při hledání na lokálním disku.")
 
         grepBox.target = self

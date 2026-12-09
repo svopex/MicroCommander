@@ -23,9 +23,8 @@ use crate::find::{find_items, find_items_ex, find_mask_string, ContentMatcher, F
 use crate::local::LocalFs;
 use crate::mask::MaskGroup;
 use crate::ops::{delete_items, transfer_items, OverwriteMode, ProgressCallback};
-use crate::pack::{pack_zip, PackEncryption};
+use crate::pack::{pack_7z, pack_zip, PackEncryption};
 use crate::sftp::{SftpAuth, SftpFs};
-use crate::tarfs::TarFs;
 use crate::vfs::{Vfs, VfsItem};
 use crate::zipfs::{EncryptionSummary, ZipFs};
 use crate::ftp::FtpFs;
@@ -278,13 +277,45 @@ pub unsafe extern "C" fn sal_open_zip(archive_path: *const c_char, err: *mut c_c
 }
 
 /// # Safety
-/// `archive_path` je NULL nebo platný C řetězec.
+/// `archive_path` a `password` jsou NULL nebo platné C řetězce, `code` je NULL
+/// nebo ukazatel na zapisovatelné i32, `err` buffer délky `err_len` (nebo NULL).
 #[no_mangle]
-pub unsafe extern "C" fn sal_open_tar(archive_path: *const c_char) -> *mut SalVfs {
+pub unsafe extern "C" fn sal_open_archive(
+    archive_path: *const c_char,
+    password: *const c_char,
+    code: *mut i32,
+    err: *mut c_char,
+    err_len: usize,
+) -> *mut SalVfs {
+    // Kód výsledku zapíše, jen pokud ho volající chce.
+    let set_code = |value: i32| {
+        if !code.is_null() {
+            *code = value;
+        }
+    };
     let Some(path) = opt_string(archive_path) else {
+        write_invalid_args(err, err_len, "sal_open_archive");
+        set_code(crate::error::SAL_ERR_GENERIC);
         return std::ptr::null_mut();
     };
-    handle_or_null(catch(|| TarFs::open(Path::new(&path))), std::ptr::null_mut(), 0)
+    // Prázdné heslo = bez hesla.
+    let password = opt_string(password).filter(|password| !password.is_empty());
+    match catch(|| crate::archive::open_archive_with_password(Path::new(&path), password.as_deref())) {
+        Ok(Some(vfs)) => {
+            set_code(crate::error::SAL_OK);
+            Box::into_raw(Box::new(VfsHandle { vfs })) as *mut SalVfs
+        }
+        // Soubor archivem není – NULL bez chyby.
+        Ok(None) => {
+            set_code(crate::error::SAL_OK);
+            std::ptr::null_mut()
+        }
+        Err(error) => {
+            write_err(err, err_len, &error.to_string());
+            set_code(error.code());
+            std::ptr::null_mut()
+        }
+    }
 }
 
 /// # Safety
@@ -931,6 +962,47 @@ pub unsafe extern "C" fn sal_pack_zip(
             &name_refs,
             Path::new(&dest_str),
             &mode,
+            &mut progress_cb,
+        )
+    });
+    result_to_code(result.map(|_| ()), err, err_len)
+}
+
+/// # Safety
+/// Viz microcommander.h – vytvoření 7z, volitelně se šifrováním AES-256.
+#[no_mangle]
+pub unsafe extern "C" fn sal_pack_7z(
+    src: *mut SalVfs,
+    src_dir: *const c_char,
+    names: *const *const c_char,
+    count: usize,
+    dest_7z: *const c_char,
+    password: *const c_char,
+    encrypt_names: i32,
+    progress: *const SalProgress,
+    err: *mut c_char,
+    err_len: usize,
+) -> i32 {
+    if src.is_null() || src_dir.is_null() || dest_7z.is_null() {
+        write_invalid_args(err, err_len, "sal_pack_7z");
+        return crate::error::SAL_ERR_GENERIC;
+    }
+    // NULL i prázdné heslo = archiv bez šifrování.
+    let password_str = opt_string(password).filter(|password| !password.is_empty());
+    let src_dir_str = CStr::from_ptr(src_dir).to_string_lossy().into_owned();
+    let dest_str = CStr::from_ptr(dest_7z).to_string_lossy().into_owned();
+    let name_list = names_from_c(names, count);
+    let name_refs: Vec<&str> = name_list.iter().map(String::as_str).collect();
+    let mut progress_cb = progress_from_c(progress);
+    let src_handle = &*(src as *const VfsHandle);
+    let result = catch(|| {
+        pack_7z(
+            src_handle.vfs.as_ref(),
+            &src_dir_str,
+            &name_refs,
+            Path::new(&dest_str),
+            password_str.as_deref(),
+            encrypt_names != 0,
             &mut progress_cb,
         )
     });
