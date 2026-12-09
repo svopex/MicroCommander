@@ -126,7 +126,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         }
         tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         tableView.headerView = NSTableHeaderView()
-        tableView.rowHeight = 17
+        tableView.rowHeight = PanelFont.rowHeight
         tableView.intercellSpacing = NSSize(width: 4, height: 0)
         tableView.selectionHighlightStyle = .none
         tableView.allowsColumnReordering = false
@@ -297,7 +297,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
 
         let field = NSTextField(frame: frame)
         field.stringValue = item.name
-        field.font = listFont
+        field.font = PanelFont.regular
         field.focusRingType = .none
         field.cell?.isScrollable = true
         field.cell?.wraps = false
@@ -421,7 +421,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         // měří se tučným písmem označených řádků, plus okraje buňky.
         let largest = panel.rows.map { $0.item.isDir ? panel.dirSize(of: $0.item) ?? 0 : $0.item.size }.max() ?? 0
         let text = formatExactSize(largest) as NSString
-        let needed = ceil(text.size(withAttributes: [.font: boldListFont]).width) + 10
+        let needed = ceil(text.size(withAttributes: [.font: PanelFont.bold]).width) + 10
         if needed > column.width {
             column.width = needed
         }
@@ -498,6 +498,13 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// přebarví refreshAppearance v reloadTable).
     func applyColorScheme() {
         applyBackgroundColor()
+        reloadTable()
+    }
+
+    /// Změnilo se písmo panelu: nová výška řádků a překreslení (mřížka jména
+    /// přeměří sama – písmo je součástí klíče její cache).
+    func applyPanelFont() {
+        tableView.rowHeight = PanelFont.rowHeight
         reloadTable()
     }
 
@@ -603,7 +610,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         cell.textLabel.stringValue = text
         cell.textLabel.alignment = alignment
         cell.textLabel.textColor = color
-        cell.textLabel.font = marked ? boldListFont : listFont
+        cell.textLabel.font = marked ? PanelFont.bold : PanelFont.regular
         return cell
     }
 
@@ -662,9 +669,88 @@ func listIcon(for item: Item) -> NSImage {
     return image
 }
 
-// Sdílená písma a ikony seznamu.
-let listFont = NSFont.systemFont(ofSize: 12)
-let boldListFont = NSFont.boldSystemFont(ofSize: 12)
+/// Volba písma panelu (jako Písmo panelu v Konfiguraci Salamandera):
+/// jméno písma (prázdné = systémové písmo) a velikost v bodech.
+struct PanelFontChoice: Equatable {
+    /// Nejmenší a největší nastavitelná velikost písma (body).
+    static let sizeRange: ClosedRange<Double> = 8...32
+    /// Výchozí velikost (původní pevné písmo panelů).
+    static let defaultSize: Double = 12
+
+    /// PostScriptové jméno písma; prázdné = systémové písmo.
+    private(set) var name = ""
+    /// Velikost v bodech, zaokrouhlená na celé body v rozsahu `sizeRange`.
+    private(set) var size = PanelFontChoice.defaultSize
+
+    init() {}
+
+    /// - Parameters:
+    ///   - name: jméno písma (prázdné nebo systémové „.AppleSystemUI…“ = systémové písmo)
+    ///   - size: velikost v bodech (zaokrouhlí se a omezí na `sizeRange`)
+    init(name: String, size: Double) {
+        // Systémové písmo z panelu písem má interní jméno s tečkou – ukládá se jako výchozí.
+        self.name = name.hasPrefix(".") ? "" : name
+        self.size = min(max(size.rounded(), Self.sizeRange.lowerBound), Self.sizeRange.upperBound)
+    }
+
+    /// Výchozí písmo (systémové, 12 pt)?
+    var isDefault: Bool { self == PanelFontChoice() }
+
+    /// Písmo podle volby; neznámé (odinstalované) písmo nahradí systémové.
+    var font: NSFont {
+        let size = CGFloat(size)
+        if !name.isEmpty, let font = NSFont(name: name, size: size) {
+            return font
+        }
+        return NSFont.systemFont(ofSize: size)
+    }
+}
+
+/// Sdílená písma seznamu souborů obou panelů všech oken a rozměry odvozené
+/// z nich; vše se spočítá jednou při načtení a po změně nastavení (reload),
+/// kreslení buněk jen čte uložené hodnoty.
+enum PanelFont {
+    /// Písma a rozměry pro jednu volbu písma.
+    private struct Metrics {
+        let regular: NSFont
+        let bold: NSFont
+        let lineHeight: CGFloat
+
+        /// - Parameter choice: volba písma panelu
+        init(_ choice: PanelFontChoice) {
+            regular = choice.font
+            // Tučná varianta; písmo bez tučného řezu zůstane běžné.
+            bold = NSFontManager.shared.convert(regular, toHaveTrait: .boldFontMask)
+            lineHeight = ceil(bold.ascender - bold.descender + bold.leading)
+        }
+    }
+
+    /// Výška řádku textu výchozího písma (základ pro zvětšení buněk mřížky).
+    private static let defaultLineHeight = Metrics(PanelFontChoice()).lineHeight
+    private static var metrics = Metrics(Settings.panelFont)
+
+    /// Běžné písmo položek.
+    static var regular: NSFont { metrics.regular }
+    /// Tučné písmo označených položek.
+    static var bold: NSFont { metrics.bold }
+    /// Výška jednoho řádku textu písma (bez okrajů).
+    static var lineHeight: CGFloat { metrics.lineHeight }
+    /// Výška řádku tabulky a Stručného režimu: řádek textu + okraj, nejméně
+    /// 17 bodů (ikona 16 px; při výchozím písmu původní výška).
+    static var rowHeight: CGFloat { max(17, lineHeight + 2) }
+    /// O kolik je řádek textu vyšší než u výchozího písma (nikdy záporné) –
+    /// o tolik rostou buňky režimů Ikony, Miniatury a Dlaždice.
+    static var extraLineHeight: CGFloat { max(0, lineHeight - defaultLineHeight) }
+    /// Poměr šířky buněk Ikony/Miniatury/Dlaždice k výchozímu písmu (nejméně 1).
+    static var widthScale: CGFloat { max(1, regular.pointSize / CGFloat(PanelFontChoice.defaultSize)) }
+
+    /// Znovu načte písma z nastavení (po změně Písma panelu).
+    static func reload() {
+        metrics = Metrics(Settings.panelFont)
+    }
+}
+
+// Sdílené ikony seznamu.
 private var iconCache: [String: NSImage] = [:]
 private let folderIcon: NSImage = {
     let image = NSWorkspace.shared.icon(for: .folder)
@@ -696,7 +782,7 @@ final class FileCellView: NSTableCellView {
         super.init(frame: .zero)
         self.identifier = identifier
         textLabel.lineBreakMode = .byTruncatingTail
-        textLabel.font = listFont
+        textLabel.font = PanelFont.regular
         textLabel.translatesAutoresizingMaskIntoConstraints = false
         textLabel.cell?.truncatesLastVisibleLine = true
         addSubview(textLabel)

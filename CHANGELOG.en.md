@@ -1,5 +1,9 @@
 # Changelog
 
+## Upcoming version
+
+- Settings › Panels: a “Panel font” button (as in Salamander) changes the font and size of names in the file list; its menu offers Default font / Custom font… (the macOS font panel), the preview shows the size and font name. Row height and the cells of the Icons, Thumbnails and Tiles modes adapt to the font; the font is also saved to the settings file.
+
 ## 0.7.0 – 2026-12-06
 
 - Pack to ZIP (⌥F5): a “Show password” checkbox shows the entered password and its confirmation as plain text (enabled only with encryption).

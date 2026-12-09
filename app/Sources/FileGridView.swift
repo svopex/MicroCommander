@@ -74,10 +74,12 @@ final class FileGridView: NSView {
     private var columns: Int { columnEdges.count - 1 }
     /// Řádek, od kterého se počítá Shift+klik.
     private var anchorRow = 0
-    /// Šířky jmen všech položek (Stručný režim) a generace řádků, pro kterou platí –
-    /// měření textu je drahé, opakuje se jen při novém seznamu, ne při označení.
+    /// Šířky jmen všech položek (Stručný režim) a generace řádků a písmo, pro které
+    /// platí – měření textu je drahé, opakuje se jen při novém seznamu nebo písmu,
+    /// ne při označení.
     private var nameWidths: [CGFloat] = []
     private var measuredGeneration = -1
+    private var measuredFont: NSFont?
     /// Stručný režim: celkový vodorovný okraj buňky kolem jména (ikona vlevo,
     /// mezera vpravo) – relayout i nameRect musí počítat se stejnou hodnotou.
     private static let briefNameMargin: CGFloat = 28
@@ -117,9 +119,10 @@ final class FileGridView: NSView {
             // Sloupce jmen tekoucí shora dolů, každý široký podle nejdelšího jména
             // v něm (jako Salamander – jména se nezkracují). Měří se tučným písmem,
             // aby se jméno nezkrátilo ani po označení.
-            if measuredGeneration != owner.panel.rowsGeneration {
+            if measuredGeneration != owner.panel.rowsGeneration || measuredFont != PanelFont.bold {
                 measuredGeneration = owner.panel.rowsGeneration
-                let attributes: [NSAttributedString.Key: Any] = [.font: boldListFont]
+                measuredFont = PanelFont.bold
+                let attributes: [NSAttributedString.Key: Any] = [.font: PanelFont.bold]
                 // Jméno s odznakem šifrování je o odznak delší. U souboru .zip se místo
                 // vyhradí předem (odznak dostane po zjištění na pozadí), takže výsledek
                 // zjištění jen překreslí buňky a sloupce neposkočí.
@@ -130,7 +133,7 @@ final class FileGridView: NSView {
                         + (mayHaveBadge ? Self.badgeSpace : 0)
                 }
             }
-            rowHeight = 17
+            rowHeight = PanelFont.rowHeight
             // Překryvný vodorovný posuvník leží přes spodek obsahu – místo pro něj
             // vyhradíme, aby nezakrýval poslední řádek sloupců.
             let overlayReserve: CGFloat = scroll.scrollerStyle == .overlay
@@ -150,12 +153,15 @@ final class FileGridView: NSView {
             columnEdges = edges
             setFrameSize(NSSize(width: max(visible.width, edges[columnCount]), height: visible.height))
         case .icons, .thumbnails, .tiles:
-            // Řádkově uspořádaná mřížka (počet sloupců podle šířky).
+            // Řádkově uspořádaná mřížka (počet sloupců podle šířky). Buňky
+            // rostou s písmem panelu: šířka poměrem velikosti, výška o řádky jména.
+            let extra = PanelFont.extraLineHeight
+            let scale = PanelFont.widthScale
             let cellSize: NSSize
             switch mode {
-            case .icons: cellSize = NSSize(width: 92, height: 70)
-            case .thumbnails: cellSize = NSSize(width: 124, height: 126)
-            default: cellSize = NSSize(width: 250, height: 52)
+            case .icons: cellSize = NSSize(width: ceil(92 * scale), height: 70 + 2 * extra)
+            case .thumbnails: cellSize = NSSize(width: ceil(124 * scale), height: 126 + 2 * extra)
+            default: cellSize = NSSize(width: ceil(250 * scale), height: 52 + extra)
             }
             rowHeight = cellSize.height
             // Rovnoměrné okraje sloupců (stejně široké buňky).
@@ -206,12 +212,16 @@ final class FileGridView: NSView {
         switch mode {
         case .icons, .thumbnails:
             let side: CGFloat = mode == .icons ? 32 : 92
-            return NSRect(x: cell.minX + 4, y: cell.minY + side + 6, width: cell.width - 8, height: 28)
+            return NSRect(x: cell.minX + 4, y: cell.minY + side + 6, width: cell.width - 8,
+                          height: 28 + 2 * PanelFont.extraLineHeight)
         case .tiles:
-            return NSRect(x: cell.minX + 52, y: cell.minY + 4, width: cell.width - 58, height: 16)
+            return NSRect(x: cell.minX + 52, y: cell.minY + 4, width: cell.width - 58,
+                          height: 16 + PanelFont.extraLineHeight)
         default:
-            return NSRect(x: cell.minX + 24, y: cell.minY + 1,
-                          width: cell.width - Self.briefNameMargin, height: 15)
+            // Řádek jména svisle na střed řádku (výška podle písma panelu).
+            let height = PanelFont.lineHeight
+            return NSRect(x: cell.minX + 24, y: cell.minY + floor((cell.height - height) / 2),
+                          width: cell.width - Self.briefNameMargin, height: height)
         }
     }
 
@@ -254,13 +264,14 @@ final class FileGridView: NSView {
         case .tiles:
             return NSRect(x: cell.minX + 6, y: cell.minY + 6, width: 40, height: 40)
         default:
-            return NSRect(x: cell.minX + 4, y: cell.minY + 0.5, width: 16, height: 16)
+            // Ikona 16 px svisle na střed řádku (při větším písmu je řádek vyšší).
+            return NSRect(x: cell.minX + 4, y: cell.minY + (cell.height - 16) / 2, width: 16, height: 16)
         }
     }
 
     /// Písmo jména položky (označená tučně) – stejné pro kreslení i klik na odznak.
     private func nameFont(for index: Int) -> NSFont {
-        owner?.panel.isMarked(row: index) == true ? boldListFont : listFont
+        owner?.panel.isMarked(row: index) == true ? PanelFont.bold : PanelFont.regular
     }
 
     /// Index položky pod bodem (nil = prázdné místo).
@@ -410,15 +421,17 @@ final class FileGridView: NSView {
             image?.draw(in: iconRect(for: index), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             let textX = cell.minX + 52
             let width = cell.width - 58
+            // Druhotné řádky pod jménem (vyšší písmo jména je posune níž).
+            let extra = PanelFont.extraLineHeight
             drawText(row.item.name, in: nameRect(for: index), font: font, color: color, alignment: .left)
-            drawText(typeDescription(for: row), in: NSRect(x: textX, y: cell.minY + 20, width: width, height: 14),
+            drawText(typeDescription(for: row), in: NSRect(x: textX, y: cell.minY + 20 + extra, width: width, height: 14),
                      font: NSFont.systemFont(ofSize: 11), color: secondary, alignment: .left)
             if !row.isParent {
                 // Adresář jen se spočítanou velikostí (⌥F10), jinak bez velikosti.
                 let bytes = row.item.isDir ? owner?.panel.dirSize(of: row.item) : row.item.size
                 let size = bytes.map { formatSize($0) + ", " } ?? ""
                 drawText(size + formatDay(row.item.mtime) + " " + formatTime(row.item.mtime),
-                         in: NSRect(x: textX, y: cell.minY + 34, width: width, height: 14),
+                         in: NSRect(x: textX, y: cell.minY + 34 + extra, width: width, height: 14),
                          font: NSFont.systemFont(ofSize: 11), color: secondary, alignment: .left)
             }
         default:

@@ -328,6 +328,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             self?.rightView.applyColorScheme()
             self?.terminalPane.applyColors()
         })
+        // Písmo panelu: nová výška řádků a překreslení obou panelů.
+        appObservers.append(center.addObserver(forName: Settings.panelFontChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.leftView.applyPanelFont()
+            self?.rightView.applyPanelFont()
+        })
         functionBar.onCommand = { [weak self] in self?.perform($0) }
         driveBar.onPlace = { [weak self] place in
             guard let self else { return }

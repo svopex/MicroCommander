@@ -18,11 +18,33 @@ enum Settings {
     static let changed = Notification.Name("MicroCommanderSettingsChanged")
     /// Oznámení o změně barevného schématu (panely se přebarví).
     static let colorSchemeChanged = Notification.Name("MicroCommanderColorSchemeChanged")
+    /// Oznámení o změně písma panelů (panely přepočítají výšku řádků a překreslí se).
+    static let panelFontChanged = Notification.Name("MicroCommanderPanelFontChanged")
     private static let middleBarKey = "showMiddleBar"
     private static let markDirsKey = "selectAllIncludesDirs"
     private static let savePanelPathsKey = "savePanelPaths"
     private static let colorSchemeKey = "colorScheme"
     private static let showHiddenKey = "showHiddenFiles"
+    private static let panelFontNameKey = "panelFontName"
+    private static let panelFontSizeKey = "panelFontSize"
+
+    /// Písmo seznamu souborů v panelech (jako Konfigurace › Vzhled › Písmo
+    /// panelu v Salamanderu); výchozí systémové písmo 12 pt. Změna obnoví
+    /// sdílená písma (PanelFont) a oznámí překreslení panelů.
+    static var panelFont: PanelFontChoice {
+        get {
+            let defaults = SettingsSnapshot.defaults.panelFont
+            return PanelFontChoice(
+                name: UserDefaults.standard.string(forKey: panelFontNameKey) ?? defaults.name,
+                size: UserDefaults.standard.object(forKey: panelFontSizeKey) as? Double ?? defaults.size)
+        }
+        set {
+            UserDefaults.standard.set(newValue.name, forKey: panelFontNameKey)
+            UserDefaults.standard.set(newValue.size, forKey: panelFontSizeKey)
+            PanelFont.reload()
+            NotificationCenter.default.post(name: panelFontChanged, object: nil)
+        }
+    }
 
     /// Zobrazovat skryté soubory a adresáře – společně pro oba panely všech
     /// oken; výchozí ne. Změna se oknům oznámí.
@@ -125,6 +147,8 @@ struct SettingsSnapshot: Codable, Equatable {
     var showMiddleBar = false
     /// Barvy: barevné schéma panelů.
     var colorScheme = PanelColorScheme.defaultScheme
+    /// Panely: písmo seznamu souborů (jméno prázdné = systémové písmo).
+    var panelFont = PanelFontChoice()
     /// Klávesnice: změny zkratek oproti výchozím (název příkazu → zkratky).
     var keyBindings: [String: [Shortcut]] = [:]
     /// Servery, sdílené složky a nabídka disků; nil = beze změny (výchozí
@@ -137,7 +161,7 @@ struct SettingsSnapshot: Codable, Equatable {
     // připojení a nabídky disků má ConnectionsSnapshot.
     private enum CodingKeys: String, CodingKey {
         case format, version
-        case savePanelPaths, showHiddenFiles, showMiddleBar, colorScheme, keyBindings
+        case savePanelPaths, showHiddenFiles, showMiddleBar, colorScheme, keyBindings, panelFontName, panelFontSize
         case markingIncludesDirs = "selectAllIncludesDirs"
     }
 
@@ -151,13 +175,14 @@ struct SettingsSnapshot: Codable, Equatable {
         snapshot.markingIncludesDirs = Settings.markingIncludesDirs
         snapshot.showMiddleBar = Settings.showMiddleBar
         snapshot.colorScheme = Settings.colorScheme
+        snapshot.panelFont = Settings.panelFont
         snapshot.keyBindings = KeyBindings.overrides
         snapshot.connections = .current
         return snapshot
     }
 
     /// Uloží snímek jako platné nastavení aplikace. Volby s viditelným dopadem
-    /// (lišta, schéma, skryté soubory, zkratky) se zapisují jen při změně –
+    /// (lišta, schéma, písmo, skryté soubory, zkratky) se zapisují jen při změně –
     /// jejich zápis překresluje okno a posílá oznámení.
     func apply() {
         Settings.savePanelPaths = savePanelPaths
@@ -170,6 +195,9 @@ struct SettingsSnapshot: Codable, Equatable {
         }
         if Settings.showHiddenFiles != showHiddenFiles {
             Settings.showHiddenFiles = showHiddenFiles
+        }
+        if Settings.panelFont != panelFont {
+            Settings.panelFont = panelFont
         }
         if KeyBindings.overrides != keyBindings {
             KeyBindings.overrides = keyBindings
@@ -199,6 +227,10 @@ struct SettingsSnapshot: Codable, Equatable {
         // Neznámé schéma (z jiné verze) = výchozí.
         colorScheme = try container.decodeIfPresent(String.self, forKey: .colorScheme)
             .flatMap(PanelColorScheme.init(rawValue:)) ?? defaults.colorScheme
+        // Písmo panelu; velikost se omezí na rozsah, který jde nastavit i v dialogu.
+        panelFont = PanelFontChoice(
+            name: try container.decodeIfPresent(String.self, forKey: .panelFontName) ?? defaults.panelFont.name,
+            size: try container.decodeIfPresent(Double.self, forKey: .panelFontSize) ?? defaults.panelFont.size)
         // Zkratky jen v rozsahu, který jde nastavit i v dialogu.
         keyBindings = KeyBindings.sanitized(
             try container.decodeIfPresent([String: [Shortcut]].self, forKey: .keyBindings) ?? [:])
@@ -216,6 +248,8 @@ struct SettingsSnapshot: Codable, Equatable {
         try container.encode(markingIncludesDirs, forKey: .markingIncludesDirs)
         try container.encode(showMiddleBar, forKey: .showMiddleBar)
         try container.encode(colorScheme.rawValue, forKey: .colorScheme)
+        try container.encode(panelFont.name, forKey: .panelFontName)
+        try container.encode(panelFont.size, forKey: .panelFontSize)
         try container.encode(keyBindings, forKey: .keyBindings)
         try connections?.encode(to: encoder)
     }
@@ -282,6 +316,13 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private let middleBarBox = NSButton(checkboxWithTitle: tr("Zobrazovat lištu příkazů mezi panely"),
                                         target: nil, action: nil)
     private let schemePopup = NSPopUpButton()
+    /// Písmo panelu (stránka Panely): tlačítko s nabídkou a náhled jako v Salamanderu.
+    private let panelFontButton = NSButton(title: tr("Písmo panelu"), target: nil, action: nil)
+    private let panelFontPreview = NSTextField(labelWithString: "")
+    /// Rozpracovaná volba písma panelu (uloží se až tlačítkem OK).
+    private var draftPanelFont = PanelFontChoice() {
+        didSet { updatePanelFontPreview() }
+    }
     /// Jazyk rozhraní (stránka Obecné); ukládá se zvlášť do UserDefaults a platí po restartu.
     private let languagePopup = NSPopUpButton()
 
@@ -420,9 +461,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         pageViews = [
             .general: generalPage(),
-            .panels: optionsPage([(showHiddenBox, tr("Jména s úvodní tečkou a položky skryté ve Finderu (⌃H).")),
-                                  (markDirsBox, tr("Bez zaškrtnutí ⌘A označí a Invertovat (Num *) invertuje jen soubory. "
-                                    + "Opakovaný stisk ⌘A zruší celé označení (vždy i adresáře)."))]),
+            .panels: panelsPage(),
             .colors: colorsPage(),
             .mainWindow: optionsPage([(middleBarBox, tr("Svislá lišta s ikonami operací mezi levým a pravým panelem. "
                                        + "Vypnutá lišta zůstane jen jako úzký dělicí pruh."))]),
@@ -462,6 +501,102 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             options.bottomAnchor.constraint(equalTo: page.bottomAnchor),
         ])
         return page
+    }
+
+    /// Stránka Panely: písmo panelu (jako Konfigurace › Vzhled › Písmo panelu
+    /// v Salamanderu) a zaškrtávací volby panelů.
+    private func panelsPage() -> NSView {
+        panelFontButton.target = self
+        panelFontButton.action = #selector(panelFontClicked(_:))
+        panelFontPreview.lineBreakMode = .byTruncatingTail
+        updatePanelFontPreview()
+        let fontRow = NSStackView(views: [panelFontButton, panelFontPreview])
+        fontRow.orientation = .horizontal
+        fontRow.spacing = 8
+        let fontNote = noteLabel(tr("Písmo a velikost jmen v seznamu souborů obou panelů; výška řádků se mu přizpůsobí."))
+        let options = optionsPage([(showHiddenBox, tr("Jména s úvodní tečkou a položky skryté ve Finderu (⌃H).")),
+                                   (markDirsBox, tr("Bez zaškrtnutí ⌘A označí a Invertovat (Num *) invertuje jen soubory. "
+                                     + "Opakovaný stisk ⌘A zruší celé označení (vždy i adresáře)."))])
+        // Řádek písma s vysvětlivkou nad zaškrtávacími volbami.
+        let stack = NSStackView(views: [fontRow, fontNote, options])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.setCustomSpacing(18, after: fontNote)
+        let page = NSView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: page.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -4),
+            stack.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+            fontNote.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor),
+            options.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+        ])
+        return page
+    }
+
+    /// Náhled písma panelu jako v Salamanderu: „12 pt. Jméno (výchozí písmo)“,
+    /// vysázený zvoleným písmem (velikost náhledu nejvýš 16 pt, aby se vešel do řádku).
+    private func updatePanelFontPreview() {
+        let font = draftPanelFont.font
+        let name = draftPanelFont.name.isEmpty ? tr("Systémové písmo") : (font.displayName ?? font.fontName)
+        let kind = draftPanelFont.isDefault ? tr("výchozí písmo") : tr("vlastní písmo")
+        panelFontPreview.stringValue = "\(Int(draftPanelFont.size)) pt. \(name) (\(kind))"
+        panelFontPreview.font = NSFontManager.shared.convert(font, toSize: min(font.pointSize, 16))
+    }
+
+    /// Tlačítko Písmo panelu: nabídka Výchozí písmo / Vlastní písmo… pod
+    /// tlačítkem (jako v Salamanderu), zaškrtnutá je platná volba.
+    @objc private func panelFontClicked(_ sender: NSButton) {
+        let menu = NSMenu()
+        let defaultItem = menu.addItem(withTitle: tr("Výchozí písmo"), action: #selector(defaultPanelFontChosen(_:)),
+                                       keyEquivalent: "")
+        let customItem = menu.addItem(withTitle: tr("Vlastní písmo…"), action: #selector(customPanelFontChosen(_:)),
+                                      keyEquivalent: "")
+        for item in [defaultItem, customItem] { item.target = self }
+        defaultItem.state = draftPanelFont.isDefault ? .on : .off
+        customItem.state = draftPanelFont.isDefault ? .off : .on
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+
+    /// Výchozí písmo: systémové písmo 12 pt (uloží se až tlačítkem OK).
+    @objc private func defaultPanelFontChosen(_ sender: Any?) {
+        draftPanelFont = PanelFontChoice()
+    }
+
+    /// Vlastní písmo: systémový panel písem s rozpracovaným písmem; každá změna
+    /// v něm se hned ukáže v náhledu (changeFont). Nabízí jen řez a velikost.
+    @objc private func customPanelFontChosen(_ sender: Any?) {
+        let manager = NSFontManager.shared
+        manager.target = self
+        manager.action = #selector(changePanelFont(_:))
+        manager.setSelectedFont(draftPanelFont.font, isMultiple: false)
+        manager.orderFrontFontPanel(self)
+    }
+
+    /// Změna v panelu písem: převede rozpracované písmo na vybrané.
+    @objc private func changePanelFont(_ sender: NSFontManager?) {
+        guard let manager = sender else { return }
+        let font = manager.convert(draftPanelFont.font)
+        draftPanelFont = PanelFontChoice(name: font.fontName, size: Double(font.pointSize))
+    }
+
+    /// Panel písem nabízí jen písmo, řez a velikost (bez barev a efektů).
+    func validModesForFontPanel(_ fontPanel: NSFontPanel) -> NSFontPanel.ModeMask {
+        [.face, .size, .collection]
+    }
+
+    /// Zavře panel písem otevřený z Nastavení (při OK / Zrušit).
+    private func closeFontPanel() {
+        let manager = NSFontManager.shared
+        if manager.target === self {
+            // Výchozí akce panelu písem pro ostatní okna (textová pole).
+            manager.target = nil
+            manager.action = NSSelectorFromString("changeFont:")
+            NSFontPanel.shared.orderOut(nil)
+        }
     }
 
     /// Nastaví nabídku jazyka podle uložené volby.
@@ -565,6 +700,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             snapshot.markingIncludesDirs = markDirsBox.state == .on
             snapshot.showMiddleBar = middleBarBox.state == .on
             snapshot.colorScheme = PanelColorScheme.allCases[max(0, schemePopup.indexOfSelectedItem)]
+            snapshot.panelFont = draftPanelFont
             // Ukládají se jen zkratky odlišné od výchozích.
             snapshot.keyBindings = KeyBindings.overrides(for: draftBindings)
             snapshot.connections = draftConnections
@@ -580,6 +716,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             markDirsBox.state = newValue.markingIncludesDirs ? .on : .off
             middleBarBox.state = newValue.showMiddleBar ? .on : .off
             schemePopup.selectItem(at: PanelColorScheme.allCases.firstIndex(of: newValue.colorScheme) ?? 0)
+            draftPanelFont = newValue.panelFont
             draftBindings = Dictionary(uniqueKeysWithValues: KeyBindings.table(applying: newValue.keyBindings))
             reloadBindings()
         }
@@ -587,6 +724,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     /// OK: uloží všechny volby a zkratky a zavře okno.
     @objc private func okClicked(_ sender: Any?) {
+        closeFontPanel()
         draft.apply()
         // Jazyk: uloží se jen při změně; platí až po restartu, proto upozornění
         let choice = Localization.choices[max(0, languagePopup.indexOfSelectedItem)].code
@@ -605,6 +743,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     /// Zrušit: zavře okno bez uložení (při dalším otevření se načte uložený stav).
     @objc private func cancelClicked(_ sender: Any?) {
+        closeFontPanel()
         window?.close()
     }
 

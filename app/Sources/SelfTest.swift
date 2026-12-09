@@ -742,6 +742,7 @@ final class UIKeyCheck {
         custom.markingIncludesDirs = false
         custom.showMiddleBar = true
         custom.colorScheme = .norton
+        custom.panelFont = PanelFontChoice(name: "Menlo-Regular", size: 16)
         custom.keyBindings = [
             KeyBindings.name(of: .swap): [.char("k", keyCode: 40, .command)],
             KeyBindings.name(of: .editPlaces): [.function(12, .control)],
@@ -792,6 +793,10 @@ final class UIKeyCheck {
         check(partial?.connections?.servers.map(\.host) == ["ftp.example.com"] && partial?.connections?.networkShares == []
               && partial?.connections?.places == PlacesState(),
               "soubor s částí připojení: chybějící seznamy prázdné, neplatná zkratka pryč")
+        // Písmo panelu: velikost mimo rozsah se omezí, systémové písmo se uloží jako výchozí.
+        let font = try? read(#"{"format": "\#(format)", "panelFontName": ".AppleSystemUIFont", "panelFontSize": 99}"#).get()
+        check(font?.panelFont == PanelFontChoice(name: "", size: PanelFontChoice.sizeRange.upperBound),
+              "písmo panelu ze souboru: velikost omezená, systémové písmo jako výchozí")
         // Cizí JSON a novější verze formátu.
         let foreignRejected = if case .failure(SettingsFileError.notSettings) = read(#"{"showMiddleBar": true}"#) { true } else { false }
         check(foreignRejected, "cizí soubor JSON se jako nastavení odmítne")

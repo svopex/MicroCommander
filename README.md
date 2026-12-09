@@ -74,7 +74,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   účet Microsoft, doména, host), heslo v Klíčence („MicroCommander SMB“); připojení
   přes NetFS jako ve Finderu, bez jména složky výběr ze seznamu; F12 svazek odpojí,
   při ukončení aplikace se jí připojené složky odpojí.
-- **Nastavení** ve stylu Konfigurace Salamandera: panely, barevná schémata (macOS,
+- **Nastavení** ve stylu Konfigurace Salamandera: panely (i písmo panelu), barevná schémata (macOS,
   Open Salamander, Windows Explorer, Norton Commander, DOS Navigator), lišta mezi
   panely, všechny klávesové zkratky, uložení do souboru JSON a načtení z něj
   (i s FTP/SFTP servery, sdílenými složkami a nabídkou disků, hesla na přání).
