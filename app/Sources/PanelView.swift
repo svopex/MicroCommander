@@ -160,7 +160,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             directoryLine.topAnchor.constraint(equalTo: topAnchor),
             directoryLine.leadingAnchor.constraint(equalTo: leadingAnchor),
             directoryLine.trailingAnchor.constraint(equalTo: trailingAnchor),
-            directoryLine.heightAnchor.constraint(equalToConstant: 20),
+            directoryLineHeight,
             scrollView.topAnchor.constraint(equalTo: directoryLine.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -168,7 +168,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             infoLine.leadingAnchor.constraint(equalTo: leadingAnchor),
             infoLine.trailingAnchor.constraint(equalTo: trailingAnchor),
             infoLine.bottomAnchor.constraint(equalTo: bottomAnchor),
-            infoLine.heightAnchor.constraint(equalToConstant: 19),
+            infoLineHeight,
         ])
     }
 
@@ -529,6 +529,20 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         reloadTable()
     }
 
+    /// Výšky řádku adresáře (původně 20) a informačního řádku (19) podle písma okna.
+    private static var directoryLineHeightValue: CGFloat { WindowFont.height(20, baseSize: 12) }
+    private static var infoLineHeightValue: CGFloat { WindowFont.height(19, baseSize: 11) }
+    private lazy var directoryLineHeight = directoryLine.heightAnchor.constraint(equalToConstant: Self.directoryLineHeightValue)
+    private lazy var infoLineHeight = infoLine.heightAnchor.constraint(equalToConstant: Self.infoLineHeightValue)
+
+    /// Změnilo se písmo okna: písma a výšky řádku adresáře a informačního řádku.
+    func applyWindowFont() {
+        directoryLine.applyWindowFont()
+        infoLine.applyWindowFont()
+        directoryLineHeight.constant = Self.directoryLineHeightValue
+        infoLineHeight.constant = Self.infoLineHeightValue
+    }
+
     /// Změnilo se písmo panelu: nová výška řádků a překreslení (mřížka jména
     /// přeměří sama – písmo je součástí klíče její cache).
     func applyPanelFont() {
@@ -640,7 +654,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         cell.textLabel.alignment = alignment
         cell.textLabel.textColor = color
         cell.textLabel.font = marked ? PanelFont.bold : PanelFont.regular
-        cell.setTextBaseline(PanelFont.baseline)
+        cell.applyPanelFont()
         return cell
     }
 
@@ -699,50 +713,6 @@ func listIcon(for item: Item) -> NSImage {
     return image
 }
 
-/// Volba písma panelu (jako Písmo panelu v Konfiguraci Salamandera):
-/// jméno písma (prázdné = systémové písmo) a velikost v bodech.
-struct PanelFontChoice: Equatable {
-    /// Nejmenší a největší nastavitelná velikost písma (body).
-    static let sizeRange: ClosedRange<Double> = 8...72
-    /// Výchozí velikost (původní pevné písmo panelů).
-    static let defaultSize: Double = 12
-
-    /// PostScriptové jméno písma; prázdné = systémové písmo.
-    private(set) var name = ""
-    /// Velikost v bodech, zaokrouhlená na celé body v rozsahu `sizeRange`.
-    private(set) var size = PanelFontChoice.defaultSize
-
-    init() {}
-
-    /// - Parameters:
-    ///   - name: jméno písma (prázdné nebo systémové „.AppleSystemUI…“ = systémové písmo)
-    ///   - size: velikost v bodech (zaokrouhlí se a omezí na `sizeRange`)
-    init(name: String, size: Double) {
-        // Systémové písmo má interní jméno s tečkou (např. v ručně upraveném
-        // souboru nastavení) – ukládá se jako výchozí.
-        self.name = name.hasPrefix(".") ? "" : name
-        self.size = Self.clampedSize(size)
-    }
-
-    /// Velikost zaokrouhlená na celé body a omezená na `sizeRange`.
-    /// - Parameter size: požadovaná velikost v bodech
-    static func clampedSize(_ size: Double) -> Double {
-        min(max(size.rounded(), sizeRange.lowerBound), sizeRange.upperBound)
-    }
-
-    /// Výchozí písmo (systémové, 12 pt)?
-    var isDefault: Bool { self == PanelFontChoice() }
-
-    /// Písmo podle volby; neznámé (odinstalované) písmo nahradí systémové.
-    var font: NSFont {
-        let size = CGFloat(size)
-        if !name.isEmpty, let font = NSFont(name: name, size: size) {
-            return font
-        }
-        return NSFont.systemFont(ofSize: size)
-    }
-}
-
 /// Sdílená písma seznamu souborů obou panelů všech oken a rozměry odvozené
 /// z nich; vše se spočítá jednou při načtení a po změně nastavení (reload),
 /// kreslení buněk jen čte uložené hodnoty.
@@ -755,30 +725,36 @@ enum PanelFont {
         let rowHeight: CGFloat
         let baseline: CGFloat
         let textTop: CGFloat
+        let iconSide: CGFloat
+        let badgeSide: CGFloat
 
         /// - Parameter choice: volba písma panelu
-        init(_ choice: PanelFontChoice) {
+        init(_ choice: FontChoice) {
             regular = choice.font
             // Tučná varianta; písmo bez tučného řezu zůstane běžné.
-            bold = NSFontManager.shared.convert(regular, toHaveTrait: .boldFontMask)
+            bold = regular.boldVariant
             // Výška řádku a poloha účaří tak, jak text sází AppKit (kreslení
             // NSString i NSTextField) – u některých písem se liší od ascender − descender.
             let layout = NSLayoutManager()
             lineHeight = ceil(layout.defaultLineHeight(for: bold))
             let fragmentBaseline = layout.defaultBaselineOffset(for: bold)
+            // Ikona položky roste poměrem velikosti písma k výchozím 12 pt
+            // (nejméně 16 px), odznak šifrování s ní.
+            iconSide = max(16, (16 * regular.pointSize / CGFloat(FontChoice.panelDefault.size)).rounded())
+            badgeSide = (encryptionBadgeSize * iconSide / 16).rounded()
             // Řádek panelu je souměrný kolem středu verzálek (text tak vypadá
             // svisle na střed i u písem s neobvyklými metrikami) a vejde se do něj
-            // ascender i descender; nejméně 17 bodů (ikona 16 px, výchozí písmo).
+            // ascender i descender; nejméně o bod vyšší než ikona (výchozí 17).
             let halfCap = bold.capHeight / 2
             let halfHeight = max(bold.ascender - halfCap, -bold.descender + halfCap)
-            rowHeight = max(17, ceil(2 * halfHeight) + 2)
+            rowHeight = max(iconSide + 1, ceil(2 * halfHeight) + 2)
             baseline = (rowHeight / 2 + halfCap).rounded()
             textTop = baseline - fragmentBaseline
         }
     }
 
     /// Výška řádku textu výchozího písma (základ pro zvětšení buněk mřížky).
-    private static let defaultLineHeight = Metrics(PanelFontChoice()).lineHeight
+    private static let defaultLineHeight = Metrics(.panelDefault).lineHeight
     private static var metrics = Metrics(Settings.panelFont)
 
     /// Běžné písmo položek.
@@ -787,9 +763,13 @@ enum PanelFont {
     static var bold: NSFont { metrics.bold }
     /// Výška jednoho řádku textu písma při sazbě (bez okrajů).
     static var lineHeight: CGFloat { metrics.lineHeight }
-    /// Výška řádku tabulky a Stručného režimu (nejméně 17 bodů – ikona 16 px;
-    /// při výchozím písmu původní výška).
+    /// Výška řádku tabulky a Stručného režimu (nejméně o bod vyšší než ikona;
+    /// při výchozím písmu původní výška 17).
     static var rowHeight: CGFloat { metrics.rowHeight }
+    /// Strana ikony položky v tabulce a Stručném režimu (výchozí 16 px).
+    static var iconSide: CGFloat { metrics.iconSide }
+    /// Strana odznaku šifrování za jménem (výchozí encryptionBadgeSize).
+    static var badgeSide: CGFloat { metrics.badgeSide }
     /// Účaří textu od horního okraje řádku panelu (text svisle na střed).
     static var baseline: CGFloat { metrics.baseline }
     /// Horní okraj sázeného řádku textu od horního okraje řádku panelu – při
@@ -799,7 +779,7 @@ enum PanelFont {
     /// o tolik rostou buňky režimů Ikony, Miniatury a Dlaždice.
     static var extraLineHeight: CGFloat { max(0, lineHeight - defaultLineHeight) }
     /// Poměr šířky buněk Ikony/Miniatury/Dlaždice k výchozímu písmu (nejméně 1).
-    static var widthScale: CGFloat { max(1, regular.pointSize / CGFloat(PanelFontChoice.defaultSize)) }
+    static var widthScale: CGFloat { max(1, regular.pointSize / CGFloat(FontChoice.panelDefault.size)) }
 
     /// Znovu načte písma z nastavení (po změně Písma panelu).
     static func reload() {
@@ -836,12 +816,16 @@ final class FileCellView: NSTableCellView {
     private var badgeConstraints: [NSLayoutConstraint] = []
     /// Poloha účaří textu od horního okraje buňky.
     private var baselineConstraint: NSLayoutConstraint!
+    /// Rozměry ikony a odznaku (podle písma panelu).
+    private var iconSizeConstraints: [NSLayoutConstraint] = []
+    private var badgeSizeConstraints: [NSLayoutConstraint] = []
 
-    /// Nastaví účaří textu od horního okraje buňky (po změně písma panelu
-    /// se znovu použité buňky posunou).
-    /// - Parameter baseline: účaří od horního okraje (body)
-    func setTextBaseline(_ baseline: CGFloat) {
-        baselineConstraint.constant = baseline
+    /// Účaří textu, velikost ikony a odznaku podle písma panelu (po změně písma
+    /// se znovu použité buňky přizpůsobí).
+    func applyPanelFont() {
+        baselineConstraint.constant = PanelFont.baseline
+        iconSizeConstraints.forEach { $0.constant = PanelFont.iconSide }
+        badgeSizeConstraints.forEach { $0.constant = PanelFont.badgeSide }
     }
 
     init(withIcon: Bool, identifier: NSUserInterfaceItemIdentifier) {
@@ -859,7 +843,7 @@ final class FileCellView: NSTableCellView {
             ? textLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2)
             : textLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
         // Účaří textu ve stejné výšce jako ve Stručném režimu (svisle na střed
-        // podle písma panelu; nastavuje setTextBaseline).
+        // podle písma panelu; nastavuje applyPanelFont).
         let baseline = textLabel.firstBaselineAnchor.constraint(equalTo: topAnchor, constant: PanelFont.baseline)
         baselineConstraint = baseline
         var constraints = [textTrailing, baseline]
@@ -867,14 +851,15 @@ final class FileCellView: NSTableCellView {
         if withIcon {
             let image = NSImageView()
             image.translatesAutoresizingMaskIntoConstraints = false
-            image.imageScaling = .scaleProportionallyDown
+            // Ikona se zvětšuje i nad svou velikost 16 px (větší písmo panelu).
+            image.imageScaling = .scaleProportionallyUpOrDown
             addSubview(image)
             iconView = image
-            constraints += [
+            iconSizeConstraints = [image.widthAnchor.constraint(equalToConstant: PanelFont.iconSide),
+                                   image.heightAnchor.constraint(equalToConstant: PanelFont.iconSide)]
+            constraints += iconSizeConstraints + [
                 image.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
                 image.centerYAnchor.constraint(equalTo: centerYAnchor),
-                image.widthAnchor.constraint(equalToConstant: 16),
-                image.heightAnchor.constraint(equalToConstant: 16),
                 textLabel.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 4),
             ]
         } else {
@@ -907,16 +892,16 @@ final class FileCellView: NSTableCellView {
     private func makeBadgeView() -> EncryptionBadgeView {
         let badge = EncryptionBadgeView()
         badge.translatesAutoresizingMaskIntoConstraints = false
-        badge.imageScaling = .scaleProportionallyDown
+        badge.imageScaling = .scaleProportionallyUpOrDown
         badge.setAccessibilityRole(.button)
         addSubview(badge)
         badgeView = badge
-        badgeConstraints = [
+        badgeSizeConstraints = [badge.widthAnchor.constraint(equalToConstant: PanelFont.badgeSide),
+                                badge.heightAnchor.constraint(equalToConstant: PanelFont.badgeSide)]
+        badgeConstraints = badgeSizeConstraints + [
             badge.leadingAnchor.constraint(equalTo: textLabel.trailingAnchor, constant: 3),
             badge.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badge.widthAnchor.constraint(equalToConstant: encryptionBadgeSize),
-            badge.heightAnchor.constraint(equalToConstant: encryptionBadgeSize),
         ]
         return badge
     }
@@ -1401,12 +1386,10 @@ final class DirectoryLineView: NSView, NSTextFieldDelegate {
         driveButton.action = #selector(driveClicked(_:))
         driveButton.toolTip = tr("Změnit disk (⌥F1 / ⌥F2)")
 
-        pathLabel.font = NSFont.boldSystemFont(ofSize: 12)
+        applyWindowFont()
         pathLabel.lineBreakMode = .byTruncatingHead
-        freeLabel.font = NSFont.systemFont(ofSize: 11)
         freeLabel.alignment = .right
 
-        editField.font = NSFont.systemFont(ofSize: 12)
         editField.isHidden = true
         editField.delegate = self
         editField.focusRingType = .none
@@ -1421,7 +1404,7 @@ final class DirectoryLineView: NSView, NSTextFieldDelegate {
         NSLayoutConstraint.activate([
             driveButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
             driveButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            driveButton.widthAnchor.constraint(equalToConstant: 20),
+            driveButtonWidth,
             pathLabel.leadingAnchor.constraint(equalTo: driveButton.trailingAnchor, constant: 3),
             pathLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             freeLabel.leadingAnchor.constraint(greaterThanOrEqualTo: pathLabel.trailingAnchor, constant: 8),
@@ -1536,6 +1519,18 @@ final class DirectoryLineView: NSView, NSTextFieldDelegate {
         onActivate?()
         onDriveButton?(sender)
     }
+
+    /// Šířka tlačítka disku (původně 20) podle měřítka okna.
+    private lazy var driveButtonWidth = driveButton.widthAnchor.constraint(equalToConstant: 20)
+
+    /// Písma řádku podle písma okna (cesta tučně, volné místo menší) a ikona disku.
+    func applyWindowFont() {
+        driveButtonWidth.constant = WindowFont.scaled(20)
+        driveButton.symbolConfiguration = WindowFont.symbolConfiguration
+        pathLabel.font = WindowFont.bold(12)
+        freeLabel.font = WindowFont.regular(11)
+        editField.font = WindowFont.regular(12)
+    }
 }
 
 /// Informační řádek pod panelem (položka pod kurzorem, souhrn označení).
@@ -1549,7 +1544,7 @@ final class InfoLineView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
-        label.font = NSFont.systemFont(ofSize: 11)
+        applyWindowFont()
         label.lineBreakMode = .byTruncatingMiddle
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1563,6 +1558,11 @@ final class InfoLineView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError(tr("Není podporováno"))
+    }
+
+    /// Písmo řádku podle písma okna.
+    func applyWindowFont() {
+        label.font = WindowFont.regular(11)
     }
 
     /// Horní dělicí čára (oddělení od tabulky).

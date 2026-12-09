@@ -328,6 +328,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             self?.rightView.applyColorScheme()
             self?.terminalPane.applyColors()
         })
+        // Písmo okna: řádky panelů, lišty a terminál.
+        appObservers.append(center.addObserver(forName: Settings.windowFontChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.topBar.applyWindowFont()
+            self.middleBar.applyWindowFont()
+            self.leftView.applyWindowFont()
+            self.rightView.applyWindowFont()
+            self.driveBar.applyWindowFont()
+            self.functionBar.applyWindowFont()
+            self.terminalPane.applyWindowFont()
+        })
         // Písmo panelu: nová výška řádků a překreslení obou panelů.
         appObservers.append(center.addObserver(forName: Settings.panelFontChanged, object: nil, queue: .main) { [weak self] _ in
             self?.leftView.applyPanelFont()

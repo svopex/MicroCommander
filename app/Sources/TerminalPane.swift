@@ -198,7 +198,7 @@ final class TerminalSession: NSView, LocalProcessTerminalViewDelegate {
         layer?.masksToBounds = true
         clipsToBounds = true
 
-        terminalView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        applyWindowFont()
         // ⌥ na české klávesnici píše znaky (@, #, [, ], {, }, |…), ne Meta.
         terminalView.optionAsMetaKey = false
         // Kurzor trvale svítí (neblikající blok).
@@ -288,6 +288,13 @@ final class TerminalSession: NSView, LocalProcessTerminalViewDelegate {
         for case let scroller as NSScroller in terminalView.subviews {
             scroller.alphaValue = isExpanded ? 1 : 0
         }
+    }
+
+    /// Neproporcionální písmo terminálu podle písma okna (původně 12 pt);
+    /// výšku jednoho řádku si přepočítá rozvržení (updatePosition).
+    func applyWindowFont() {
+        terminalView.font = NSFont.monospacedSystemFont(ofSize: WindowFont.size(12), weight: .regular)
+        needsLayout = true
     }
 
     /// Barvy terminálu podle barevného schématu panelů (pozadí a text položek).
@@ -777,7 +784,7 @@ final class TerminalTabButton: NSView {
                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         if closable {
             let cross = NSAttributedString(string: "×", attributes: [
-                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: isSelected ? NSColor.white : NSColor.secondaryLabelColor,
+                .font: WindowFont.regular(12), .foregroundColor: isSelected ? NSColor.white : NSColor.secondaryLabelColor,
             ])
             let crossSize = cross.size()
             cross.draw(at: NSPoint(x: bounds.maxX - Self.closeWidth + (Self.closeWidth - crossSize.width) / 2 - 2,
@@ -811,8 +818,8 @@ final class TerminalTabButton: NSView {
 
 /// Lišta záložek terminálu (vidět jen při dvou a více záložkách).
 final class TerminalTabBar: NSView {
-    /// Výška lišty.
-    static let height: CGFloat = 20
+    /// Výška lišty (roste s písmem okna).
+    static var height: CGFloat { WindowFont.height(20, baseSize: 11) }
 
     /// Výběr záložky (index), zavření záložky (index) a nová záložka.
     var onSelect: ((Int) -> Void)?
@@ -1074,6 +1081,12 @@ final class TerminalPane: NSView {
     /// Barvy terminálů podle barevného schématu panelů.
     func applyColors() {
         sessions.forEach { $0.applyColors() }
+    }
+
+    /// Písmo terminálů a lišty záložek podle písma okna.
+    func applyWindowFont() {
+        sessions.forEach { $0.applyWindowFont() }
+        updateTabBar()
     }
 
     /// Ukončí shelly všech záložek (zavření okna).

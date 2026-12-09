@@ -1236,13 +1236,16 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
         self.entries = entries
         self.movableGroups = movableGroups
         self.onChoose = onChoose
-        let rowHeight: CGFloat = 22
+        // Výška řádku roste s písmem okna (původně 22 bodů pro název 13 pt).
+        let rowHeight = WindowFont.height(22, baseSize: 13)
         // Výška přesně na počet řádků (bez mezer mezi řádky), max. 480 bodů.
         let height = min(CGFloat(entries.count) * rowHeight + 8, 480)
         // Šířka podle nejdelší položky (text na jednom řádku): ikona, text, šipky
         // pro změnu pořadí a okraje; 380–760 bodů.
         let textWidth = entries.enumerated().map { DriveChooser.attributedTitle($1, row: $0).size().width }.max() ?? 0
-        let width = min(max(380, ceil(textWidth) + 6 + 16 + 6 + DriveChooser.arrowsWidth + 18), 760)
+        // Šířka podle nejdelšího textu (ikona a šipky podle měřítka okna), nejvýš 760 × měřítko.
+        let width = min(max(380, ceil(textWidth) + 6 + WindowFont.scaled(16) + 6 + DriveChooser.arrowsWidth + 18),
+                        WindowFont.scaled(760))
         let panel = DriveChooserPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                                       styleMask: [.borderless], backing: .buffered, defer: false)
         panel.hasShadow = true
@@ -1404,13 +1407,17 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
     }
 
     /// Šířka dvojice šipek pro změnu pořadí vpravo v řádku.
-    static let arrowsWidth: CGFloat = 40
+    static var arrowsWidth: CGFloat { WindowFont.scaled(40) }
 
-    /// Písmo klávesy položky.
-    private static let keyFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+    /// Písmo klávesy položky (velikost podle písma okna).
+    private static var keyFont: NSFont {
+        NSFont.monospacedDigitSystemFont(ofSize: WindowFont.size(12), weight: .bold)
+    }
     /// Sloupec klávesy: názvy všech řádků začínají na stejné tabulátorové
     /// zarážce (nejširší klávesa „W“ + mezera), i řádky bez klávesy.
-    private static let keyColumnWidth = ceil(NSAttributedString(string: "W", attributes: [.font: keyFont]).size().width) + 8
+    private static var keyColumnWidth: CGFloat {
+        ceil(NSAttributedString(string: "W", attributes: [.font: keyFont]).size().width) + 8
+    }
 
     /// Text řádku: klávesa položky (1–9, A–Z), tabulátor, název a šedě cesta.
     /// - Parameters:
@@ -1419,10 +1426,10 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
     static func attributedTitle(_ entry: Entry, row: Int) -> NSAttributedString {
         let key = row < rowKeys.count ? rowKeys[row] : ""
         let text = NSMutableAttributedString(string: key + "\t", attributes: [.font: keyFont])
-        text.append(NSAttributedString(string: entry.title, attributes: [.font: NSFont.systemFont(ofSize: 13)]))
+        text.append(NSAttributedString(string: entry.title, attributes: [.font: WindowFont.regular(13)]))
         if !entry.detail.isEmpty {
             text.append(NSAttributedString(string: "   " + entry.detail,
-                                           attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
+                                           attributes: [.font: WindowFont.regular(11), .foregroundColor: NSColor.secondaryLabelColor]))
         }
         return text.truncatingMiddle(tabStops: [NSTextTab(textAlignment: .left, location: keyColumnWidth)])
     }
@@ -1430,7 +1437,7 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let entry = entries[row]
         let cell = NSTableCellView()
-        let image = NSImageView(image: entry.icon ?? NSImage())
+        let image = NSImageView(image: WindowFont.icon(entry.icon) ?? NSImage())
         // Vždy jeden řádek – dlouhý text se zkrátí uprostřed, nezalomí.
         let label = NSTextField(labelWithAttributedString: DriveChooser.attributedTitle(entry, row: row))
         label.lineBreakMode = .byTruncatingMiddle
@@ -1450,6 +1457,7 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
                 let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(),
                                       target: self, action: action)
                 button.isBordered = false
+                button.symbolConfiguration = WindowFont.symbolConfiguration
                 button.toolTip = tip
                 button.isEnabled = canMove(row, to: row + delta)
                 button.widthAnchor.constraint(equalToConstant: DriveChooser.arrowsWidth / 2).isActive = true
@@ -1463,8 +1471,8 @@ final class DriveChooser: NSWindowController, NSWindowDelegate, NSTableViewDataS
         NSLayoutConstraint.activate([
             image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
             image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 16),
-            image.heightAnchor.constraint(equalToConstant: 16),
+            image.widthAnchor.constraint(equalToConstant: WindowFont.scaled(16)),
+            image.heightAnchor.constraint(equalToConstant: WindowFont.scaled(16)),
             label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
             label.trailingAnchor.constraint(lessThanOrEqualTo: arrows.leadingAnchor, constant: -4),
             label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),

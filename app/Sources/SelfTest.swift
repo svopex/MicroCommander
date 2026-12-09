@@ -742,7 +742,8 @@ final class UIKeyCheck {
         custom.markingIncludesDirs = false
         custom.showMiddleBar = true
         custom.colorScheme = .norton
-        custom.panelFont = PanelFontChoice(name: "Menlo-Regular", size: 16)
+        custom.panelFont = FontChoice(name: "Menlo-Regular", size: 16)
+        custom.windowFont = FontChoice(name: "Helvetica", size: 14)
         custom.keyBindings = [
             KeyBindings.name(of: .swap): [.char("k", keyCode: 40, .command)],
             KeyBindings.name(of: .editPlaces): [.function(12, .control)],
@@ -777,9 +778,12 @@ final class UIKeyCheck {
         resetExpected.connections = connections
         check(dialog.draft == resetExpected, "Obnovit vše nastaví v dialogu výchozí hodnoty a připojení ponechá")
         // Dialog Písmo panelu ukáže zadané písmo a vrátí ho beze změny (i systémové).
-        let menlo = PanelFontChoice(name: "Menlo-Bold", size: 20)
-        check(PanelFontDialog(choice: menlo).choice == menlo && PanelFontDialog(choice: PanelFontChoice()).choice == PanelFontChoice(),
-              "dialog Písmo panelu vrátí zadané písmo, řez i velikost")
+        let menlo = FontChoice(name: "Menlo-Bold", size: 20)
+        check(FontDialog(title: "", choice: menlo).choice == menlo
+              && FontDialog(title: "", choice: .panelDefault).choice == .panelDefault
+              && FontDialog(title: "", choice: FontChoice(name: "", size: 72), sizeRange: FontChoice.windowSizeRange).choice.size
+                == FontChoice.windowSizeRange.upperBound,
+              "dialog písma vrátí zadané písmo, řez i velikost (omezenou na rozsah)")
 
         /// Zapíše text jako soubor nastavení a zkusí ho načíst.
         func read(_ json: String) -> Result<SettingsSnapshot, Error> {
@@ -799,7 +803,7 @@ final class UIKeyCheck {
               "soubor s částí připojení: chybějící seznamy prázdné, neplatná zkratka pryč")
         // Písmo panelu: velikost mimo rozsah se omezí, systémové písmo se uloží jako výchozí.
         let font = try? read(#"{"format": "\#(format)", "panelFontName": ".AppleSystemUIFont", "panelFontSize": 99}"#).get()
-        check(font?.panelFont == PanelFontChoice(name: "", size: PanelFontChoice.sizeRange.upperBound),
+        check(font?.panelFont == FontChoice(name: "", size: FontChoice.sizeRange.upperBound),
               "písmo panelu ze souboru: velikost omezená, systémové písmo jako výchozí")
         // Cizí JSON a novější verze formátu.
         let foreignRejected = if case .failure(SettingsFileError.notSettings) = read(#"{"showMiddleBar": true}"#) { true } else { false }
@@ -1417,7 +1421,7 @@ final class UIKeyCheck {
             }
             // Volitelný snímek dialogu Písmo panelu (Menlo tučné 24 pt).
             if let path = ProcessInfo.processInfo.environment["SAL_FONT_SNAPSHOT"] {
-                self.writeSnapshot(PanelFontDialog(choice: PanelFontChoice(name: "Menlo-Bold", size: 24)), to: path)
+                self.writeSnapshot(FontDialog(title: tr("Písmo panelu"), choice: FontChoice(name: "Menlo-Bold", size: 24)), to: path)
             }
             // Volitelný snímek dialogu „Upravit nabídku disků“.
             if let path = ProcessInfo.processInfo.environment["SAL_PLACES_SNAPSHOT"] {

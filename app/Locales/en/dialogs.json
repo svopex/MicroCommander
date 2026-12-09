@@ -116,6 +116,8 @@
   "vlastní písmo": "custom font",
   "Výchozí písmo": "Default font",
   "Vlastní písmo…": "Custom font…",
+  "Písmo okna": "Window font",
+  "Písmo nástrojové lišty, lišty mezi panely, řádku adresáře, informačního řádku, lišty a nabídky disků, terminálu a lišty F-kláves; s velikostí rostou i jejich ikony. Seznam souborů má vlastní Panely › Písmo panelu, titulek okna nastavuje macOS.": "Font of the toolbar, bar between panels, folder line, info line, drive bar and drive menu, terminal and F-key bar; their icons grow with the size. The file list has its own Panels › Panel font, the window title is set by macOS.",
   "Písmo:": "Font:",
   "Řez:": "Typeface:",
   "Velikost:": "Size:",

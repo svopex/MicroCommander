@@ -82,9 +82,10 @@ final class FileGridView: NSView {
     private var measuredFont: NSFont?
     /// Stručný režim: celkový vodorovný okraj buňky kolem jména (ikona vlevo,
     /// mezera vpravo) – relayout i nameRect musí počítat se stejnou hodnotou.
-    private static let briefNameMargin: CGFloat = 28
+    /// Roste s ikonou podle písma panelu (výchozí 28 = ikona 16 + okraje).
+    private static var briefNameMargin: CGFloat { PanelFont.iconSide + 12 }
     /// Místo pro odznak šifrování za jménem ve Stručném režimu (mezera + odznak).
-    private static let badgeSpace: CGFloat = encryptionBadgeSize + 3
+    private static var badgeSpace: CGFloat { PanelFont.badgeSide + 3 }
     /// Miniatury podle cesty (načítané asynchronně přes Quick Look).
     private var thumbnails: [String: NSImage] = [:]
     private var pendingThumbnails: Set<String> = []
@@ -219,7 +220,7 @@ final class FileGridView: NSView {
                           height: 16 + PanelFont.extraLineHeight)
         default:
             // Řádek jména svisle na střed řádku (účaří podle písma panelu).
-            return NSRect(x: cell.minX + 24, y: cell.minY + PanelFont.textTop,
+            return NSRect(x: cell.minX + PanelFont.iconSide + 8, y: cell.minY + PanelFont.textTop,
                           width: cell.width - Self.briefNameMargin, height: PanelFont.lineHeight)
         }
     }
@@ -239,7 +240,8 @@ final class FileGridView: NSView {
     private func badge(for index: Int, font: NSFont) -> (rect: NSRect, info: EncryptionInfo)? {
         guard let owner, index < owner.panel.rows.count,
               let info = encryptionInfo(for: owner.panel.rows[index]) else { return nil }
-        let size = encryptionBadgeSize
+        // Ve Stručném režimu odznak podle písma panelu, jinak pevný u velké ikony.
+        let size = mode == .brief ? PanelFont.badgeSide : encryptionBadgeSize
         if mode == .brief {
             let name = nameRect(for: index)
             let textWidth = ceil((owner.panel.rows[index].item.name as NSString).size(withAttributes: [.font: font]).width)
@@ -263,8 +265,9 @@ final class FileGridView: NSView {
         case .tiles:
             return NSRect(x: cell.minX + 6, y: cell.minY + 6, width: 40, height: 40)
         default:
-            // Ikona 16 px svisle na střed řádku (při větším písmu je řádek vyšší).
-            return NSRect(x: cell.minX + 4, y: cell.minY + (cell.height - 16) / 2, width: 16, height: 16)
+            // Ikona podle písma panelu (výchozí 16 px) svisle na střed řádku.
+            let side = PanelFont.iconSide
+            return NSRect(x: cell.minX + 4, y: cell.minY + (cell.height - side) / 2, width: side, height: side)
         }
     }
 

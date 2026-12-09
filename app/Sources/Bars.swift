@@ -7,6 +7,93 @@
 
 import AppKit
 
+/// Písmo a ikony ostatních prvků hlavního okna (nástrojová lišta, lišta mezi
+/// panely, řádek adresáře, informační řádek, lišta a nabídka disků, lišta
+/// F-kláves, terminál) podle Nastavení › Hlavní okno › Písmo okna; seznam
+/// souborů má vlastní Písmo panelu. Zvolené písmo platí pro všechny texty kromě
+/// terminálu (ten zůstává neproporcionální). Prvky si drží vzájemné rozdíly
+/// původních velikostí (11, 12, 13 pt) – k nim se přičte rozdíl zvolené velikosti
+/// od výchozích 11 pt; výšky lišt a řádků rostou s výškou řádku písma, ikony
+/// a tlačítka poměrem velikostí (`scale`).
+enum WindowFont {
+    /// Zvolené písmo okna (čte se z nastavení jen při reload).
+    private(set) static var choice = Settings.windowFont
+
+    /// Znovu načte písmo z nastavení (po změně Písma okna).
+    static func reload() {
+        choice = Settings.windowFont
+    }
+
+    /// Rozdíl zvolené velikosti od výchozí.
+    private static var delta: CGFloat {
+        CGFloat(choice.size - FontChoice.windowDefault.size)
+    }
+
+    /// Poměr zvolené velikosti k výchozí – měřítko ikon a tlačítek lišt.
+    static var scale: CGFloat {
+        CGFloat(choice.size / FontChoice.windowDefault.size)
+    }
+
+    /// Rozměr prvku (původně `base` bodů) zvětšený měřítkem, zaokrouhlený na celé body.
+    static func scaled(_ base: CGFloat) -> CGFloat {
+        (base * scale).rounded()
+    }
+
+    /// Kopie ikony 16 px zvětšená měřítkem `scale` (původní obrázek se nemění).
+    /// - Parameter image: ikona (obrázek souboru i symbol SF)
+    static func icon(_ image: NSImage?) -> NSImage? {
+        guard let copy = image?.copy() as? NSImage else { return nil }
+        // Symbol si zachová poměr stran, zvětší se delší strana.
+        let side = scaled(16)
+        let size = copy.size
+        let ratio = max(size.width, size.height) > 0 ? side / max(size.width, size.height) : 1
+        copy.size = NSSize(width: size.width * ratio, height: size.height * ratio)
+        return copy
+    }
+
+    /// Konfigurace symbolů SF tlačítek lišt: při výchozí velikosti nil (beze
+    /// změny vzhledu), jinak symbol zvětšený měřítkem.
+    static var symbolConfiguration: NSImage.SymbolConfiguration? {
+        scale == 1 ? nil : NSImage.SymbolConfiguration(pointSize: 13 * scale, weight: .regular)
+    }
+
+    /// Velikost prvku, který měl původně `baseSize` bodů.
+    static func size(_ baseSize: CGFloat) -> CGFloat {
+        baseSize + delta
+    }
+
+    /// Zvolené písmo prvku s původní velikostí `baseSize`.
+    static func regular(_ baseSize: CGFloat) -> NSFont {
+        choice.font(ofSize: size(baseSize))
+    }
+
+    /// Tučná varianta zvoleného písma (písmo bez tučného řezu zůstane běžné).
+    static func bold(_ baseSize: CGFloat) -> NSFont {
+        regular(baseSize).boldVariant
+    }
+
+    /// Sdílená sazba pro výpočet výšky řádku písma (height).
+    private static let layout = NSLayoutManager()
+
+    /// Výška lišty či řádku: původní výška + o kolik se změnila výška řádku
+    /// písma oproti výchozí velikosti (menší písmo ji o tolik sníží).
+    /// - Parameters:
+    ///   - baseHeight: výška při výchozí velikosti
+    ///   - baseSize: původní velikost písma prvku
+    static func height(_ baseHeight: CGFloat, baseSize: CGFloat) -> CGFloat {
+        let difference = layout.defaultLineHeight(for: regular(baseSize))
+            - layout.defaultLineHeight(for: NSFont.systemFont(ofSize: baseSize))
+        return baseHeight + ceil(difference)
+    }
+}
+
+extension NSFont {
+    /// Tučná varianta písma (písmo bez tučného řezu zůstane běžné).
+    var boldVariant: NSFont {
+        NSFontManager.shared.convert(self, toHaveTrait: .boldFontMask)
+    }
+}
+
 /// Příkazy aplikace – sdílené menu, lištami i klávesami.
 /// CaseIterable: tag položky menu = index v `Command.allCases`.
 enum Command: CaseIterable {
@@ -90,32 +177,59 @@ enum Command: CaseIterable {
     }
 }
 
-/// Tlačítko lišty s ikonou SF Symbol a tooltipem.
-private func makeToolButton(symbol: String, tip: String, target: AnyObject, action: Selector, tag: Int) -> NSButton {
-    let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage()
-    let button = NSButton(image: image, target: target, action: action)
-    button.bezelStyle = .texturedRounded
-    button.isBordered = false
-    button.toolTip = tip
-    button.tag = tag
-    button.imageScaling = .scaleProportionallyDown
-    button.translatesAutoresizingMaskIntoConstraints = false
-    button.widthAnchor.constraint(equalToConstant: 26).isActive = true
-    button.heightAnchor.constraint(equalToConstant: 22).isActive = true
-    return button
+/// Tlačítko lišty s ikonou SF Symbol a tooltipem; rozměry a velikost symbolu
+/// podle písma a ikon okna (applyWindowFont).
+private final class ToolButton: NSButton {
+    private var widthConstraint: NSLayoutConstraint!
+    private var heightConstraint: NSLayoutConstraint!
+
+    /// - Parameters:
+    ///   - symbol: jméno symbolu SF
+    ///   - tip: nápověda (i popis pro zpřístupnění)
+    ///   - target: cíl akce
+    ///   - action: akce tlačítka
+    ///   - tag: tag tlačítka (index příkazu lišty)
+    convenience init(symbol: String, tip: String, target: AnyObject, action: Selector, tag: Int) {
+        self.init(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip) ?? NSImage(),
+                  target: target, action: action)
+        bezelStyle = .texturedRounded
+        isBordered = false
+        toolTip = tip
+        self.tag = tag
+        imageScaling = .scaleProportionallyDown
+        translatesAutoresizingMaskIntoConstraints = false
+        widthConstraint = widthAnchor.constraint(equalToConstant: 26)
+        heightConstraint = heightAnchor.constraint(equalToConstant: 22)
+        NSLayoutConstraint.activate([widthConstraint, heightConstraint])
+        applyWindowFont()
+    }
+
+    /// Rozměry tlačítka (původně 26 × 22) a symbol podle měřítka okna.
+    func applyWindowFont() {
+        widthConstraint.constant = WindowFont.scaled(26)
+        heightConstraint.constant = WindowFont.scaled(22)
+        symbolConfiguration = WindowFont.symbolConfiguration
+    }
 }
 
-/// Svislý/vodorovný oddělovač v liště.
-private func makeSeparator(vertical: Bool) -> NSView {
-    let box = NSBox()
-    box.boxType = .separator
-    box.translatesAutoresizingMaskIntoConstraints = false
-    if vertical {
-        box.heightAnchor.constraint(equalToConstant: 18).isActive = true
-    } else {
-        box.widthAnchor.constraint(equalToConstant: 18).isActive = true
+/// Svislý/vodorovný oddělovač v liště; délka podle měřítka okna.
+private final class ToolSeparator: NSBox {
+    private var lengthConstraint: NSLayoutConstraint!
+
+    /// - Parameter vertical: svislý oddělovač (ve vodorovné liště)
+    convenience init(vertical: Bool) {
+        self.init(frame: .zero)
+        boxType = .separator
+        translatesAutoresizingMaskIntoConstraints = false
+        lengthConstraint = vertical ? heightAnchor.constraint(equalToConstant: 18) : widthAnchor.constraint(equalToConstant: 18)
+        lengthConstraint.isActive = true
+        applyWindowFont()
     }
-    return box
+
+    /// Délka oddělovače (původně 18) podle měřítka okna.
+    func applyWindowFont() {
+        lengthConstraint.constant = WindowFont.scaled(18)
+    }
 }
 
 /// Podklad plochého tlačítka lišty (F-klávesy, záložky terminálu): zaoblený
@@ -139,10 +253,10 @@ func drawBarButtonBackground(in bounds: NSRect, highlighted: Bool) {
 ///   - title: popisek (může být prázdný)
 ///   - color: barva textu
 func barButtonLabel(prefix: String, title: String, color: NSColor) -> NSAttributedString {
-    let text = NSMutableAttributedString(string: prefix, attributes: [.font: NSFont.boldSystemFont(ofSize: 11),
+    let text = NSMutableAttributedString(string: prefix, attributes: [.font: WindowFont.bold(11),
                                                                       .foregroundColor: color])
     if !title.isEmpty {
-        text.append(NSAttributedString(string: " " + title, attributes: [.font: NSFont.systemFont(ofSize: 11),
+        text.append(NSAttributedString(string: " " + title, attributes: [.font: WindowFont.regular(11),
                                                                          .foregroundColor: color]))
     }
     return text
@@ -156,11 +270,15 @@ final class CommandBar: NSView {
     private let stack = NSStackView()
     private var commands: [Command] = []
     var onCommand: ((Command) -> Void)?
-    /// Šířka svislé lišty (mění ji setCollapsed).
+    /// Šířka svislé lišty (mění ji setCollapsed) a výška vodorovné.
     private var widthConstraint: NSLayoutConstraint?
-    /// Šířka svislé lišty s ikonami a sbalené (jen dělicí pruh).
-    private static let verticalWidth: CGFloat = 30
+    private var heightConstraint: NSLayoutConstraint?
+    /// Šířka sbalené svislé lišty (jen dělicí pruh).
     private static let collapsedWidth: CGFloat = 5
+    /// Šířka svislé lišty s ikonami (původně 30) a výška vodorovné (původně 28)
+    /// podle měřítka okna.
+    private static var verticalWidth: CGFloat { WindowFont.scaled(30) }
+    private static var horizontalHeight: CGFloat { WindowFont.scaled(28) }
 
     init(entries: [Entry], vertical: Bool) {
         super.init(frame: .zero)
@@ -172,12 +290,12 @@ final class CommandBar: NSView {
         // Tlačítka v pořadí; tag = index do pole příkazů.
         for entry in entries {
             if let entry {
-                let button = makeToolButton(symbol: entry.symbol, tip: entry.tip, target: self,
-                                            action: #selector(buttonClicked(_:)), tag: commands.count)
+                let button = ToolButton(symbol: entry.symbol, tip: entry.tip, target: self,
+                                        action: #selector(buttonClicked(_:)), tag: commands.count)
                 commands.append(entry.command)
                 stack.addArrangedSubview(button)
             } else {
-                stack.addArrangedSubview(makeSeparator(vertical: !vertical))
+                stack.addArrangedSubview(ToolSeparator(vertical: !vertical))
             }
         }
         addSubview(stack)
@@ -190,12 +308,25 @@ final class CommandBar: NSView {
                 width,
             ])
         } else {
+            let height = heightAnchor.constraint(equalToConstant: CommandBar.horizontalHeight)
+            heightConstraint = height
             NSLayoutConstraint.activate([
                 stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
                 stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-                heightAnchor.constraint(equalToConstant: 28),
+                height,
             ])
         }
+    }
+
+    /// Změnilo se měřítko okna: tlačítka, oddělovače a rozměr lišty.
+    func applyWindowFont() {
+        for view in stack.arrangedSubviews {
+            (view as? ToolButton)?.applyWindowFont()
+            (view as? ToolSeparator)?.applyWindowFont()
+        }
+        heightConstraint?.constant = CommandBar.horizontalHeight
+        // Sbalenou lištu poznáme podle skrytých tlačítek.
+        setCollapsed(stack.isHidden)
     }
 
     required init?(coder: NSCoder) {
@@ -220,6 +351,9 @@ final class CommandBar: NSView {
     }
 }
 
+/// Výška lišty disků a lišty F-kláves (původně 24 bodů pro písmo 11 pt).
+private var barHeight: CGFloat { WindowFont.height(24, baseSize: 11) }
+
 /// Lišta disků: místa z nabídky disků kromě serverů (disky, vlastní adresáře)
 /// v jejím pořadí a bez skrytých, na konci tlačítko FTP/SFTP serverů.
 final class DriveBar: NSView {
@@ -231,6 +365,8 @@ final class DriveBar: NSView {
     var onCommand: ((Command) -> Void)?
     /// Otevření dialogu „Upravit nabídku disků“ (kontextové menu).
     var onEditPlaces: (() -> Void)?
+    /// Výška lišty (roste s písmem okna).
+    private var heightConstraint: NSLayoutConstraint!
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -239,10 +375,12 @@ final class DriveBar: NSView {
         stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        let height = heightAnchor.constraint(equalToConstant: barHeight)
+        heightConstraint = height
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 24),
+            height,
         ])
         refresh()
         // Připojení/odpojení svazku a změna nabídky disků lištu obnoví.
@@ -258,6 +396,12 @@ final class DriveBar: NSView {
     }
 
     @objc private func placesChanged(_ notification: Notification) {
+        refresh()
+    }
+
+    /// Změnilo se písmo okna: nová výška lišty a tlačítka s novým písmem.
+    func applyWindowFont() {
+        heightConstraint.constant = barHeight
         refresh()
     }
 
@@ -291,11 +435,11 @@ final class DriveBar: NSView {
     ///   - toolTip: nápověda
     @discardableResult
     private func addButton(title: String, image: NSImage?, action: Selector, toolTip: String) -> NSButton {
-        let button = NSButton(title: title, image: image ?? NSImage(), target: self, action: action)
+        let button = NSButton(title: title, image: WindowFont.icon(image) ?? NSImage(), target: self, action: action)
         button.bezelStyle = .texturedRounded
         button.isBordered = false
         button.imagePosition = .imageLeading
-        button.font = NSFont.systemFont(ofSize: 11)
+        button.font = WindowFont.regular(11)
         button.toolTip = toolTip
         stack.addArrangedSubview(button)
         return button
@@ -386,6 +530,8 @@ final class FunctionKeyBar: NSView {
     var onCommand: ((Command) -> Void)?
     /// Pozorovatel změny zkratek (odhlásí se se zánikem lišty – oken může být víc).
     private var bindingsObserver: NSObjectProtocol?
+    /// Výška lišty (roste s písmem okna).
+    private var heightConstraint: NSLayoutConstraint!
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -402,8 +548,10 @@ final class FunctionKeyBar: NSView {
             buttons.append(button)
         }
         addSubview(stack)
+        let height = heightAnchor.constraint(equalToConstant: barHeight)
+        heightConstraint = height
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 24),
+            height,
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 1),
@@ -424,6 +572,12 @@ final class FunctionKeyBar: NSView {
 
     required init?(coder: NSCoder) {
         fatalError(tr("Není podporováno"))
+    }
+
+    /// Změnilo se písmo okna: nová výška lišty a překreslení popisků.
+    func applyWindowFont() {
+        heightConstraint.constant = barHeight
+        buttons.forEach { $0.needsDisplay = true }
     }
 
     /// Přepne popisky podle modifikátorů (volá monitor flagsChanged).

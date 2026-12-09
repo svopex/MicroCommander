@@ -1,17 +1,153 @@
 // SPDX-FileCopyrightText: 2026 Open Samandarin Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Dialog Písmo panelu (Nastavení › Panely › Písmo panelu › Vlastní písmo…)
-// podle dialogu Písmo, který otevírá Salamander: písmo, řez, velikost a ukázka
-// vysázená zvoleným písmem ve skutečné velikosti. Systémový panel písem macOS
-// velikost nenáhlédne (řezy ukazuje vždy malým písmem), proto vlastní dialog.
+// Volba písma v Nastavení (Písmo panelu, Písmo okna) podle Salamandera:
+// FontChoice (jméno a velikost), FontChoiceRow (tlačítko s nabídkou Výchozí
+// písmo / Vlastní písmo… a náhled) a FontDialog podle dialogu Písmo, který
+// otevírá Salamander: písmo, řez, velikost a ukázka vysázená zvoleným písmem ve
+// skutečné velikosti. Systémový panel písem macOS velikost nenáhlédne (řezy
+// ukazuje vždy malým písmem), proto vlastní dialog.
 
 import AppKit
 
-/// Sheet pro výběr písma panelu; změny hlásí `onChange`, zavření `begin(over:completion:)`.
-final class PanelFontDialog: NSWindowController, NSComboBoxDelegate {
-    /// Nabízené velikosti (do pole jde napsat i jinou v rozsahu PanelFontChoice.sizeRange).
-    private static let sizes = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72]
+/// Volba písma: jméno písma (prázdné = systémové písmo) a velikost v bodech.
+struct FontChoice: Equatable {
+    /// Nejmenší a největší velikost, kterou jde zvolit (body).
+    static let sizeRange: ClosedRange<Double> = 8...72
+    /// Rozsah velikosti písma okna (větší by lišty roztáhly přes celé okno).
+    static let windowSizeRange: ClosedRange<Double> = 8...32
+    /// Výchozí písmo panelu (původní pevné písmo seznamu souborů).
+    static let panelDefault = FontChoice(name: "", size: 12)
+    /// Výchozí písmo okna (původní písmo lišt a informačního řádku).
+    static let windowDefault = FontChoice(name: "", size: 11)
+
+    /// PostScriptové jméno písma; prázdné = systémové písmo.
+    private(set) var name: String
+    /// Velikost v bodech, zaokrouhlená na celé body v povoleném rozsahu.
+    private(set) var size: Double
+
+    /// - Parameters:
+    ///   - name: jméno písma (prázdné nebo systémové „.AppleSystemUI…“ = systémové písmo)
+    ///   - size: velikost v bodech (zaokrouhlí se a omezí na `range`)
+    ///   - range: povolený rozsah velikosti
+    init(name: String, size: Double, range: ClosedRange<Double> = FontChoice.sizeRange) {
+        // Systémové písmo má interní jméno s tečkou (např. v ručně upraveném
+        // souboru nastavení) – ukládá se jako výchozí.
+        self.name = name.hasPrefix(".") ? "" : name
+        self.size = Self.clampedSize(size, to: range)
+    }
+
+    /// Velikost zaokrouhlená na celé body a omezená na rozsah.
+    /// - Parameters:
+    ///   - size: požadovaná velikost v bodech
+    ///   - range: povolený rozsah
+    static func clampedSize(_ size: Double, to range: ClosedRange<Double> = sizeRange) -> Double {
+        min(max(size.rounded(), range.lowerBound), range.upperBound)
+    }
+
+    /// Písmo podle volby.
+    var font: NSFont { font(ofSize: CGFloat(size)) }
+
+    /// Písmo zvolené rodiny a řezu v jiné velikosti; neznámé (odinstalované)
+    /// písmo nahradí systémové.
+    /// - Parameter pointSize: velikost v bodech
+    func font(ofSize pointSize: CGFloat) -> NSFont {
+        if !name.isEmpty, let font = NSFont(name: name, size: pointSize) {
+            return font
+        }
+        return NSFont.systemFont(ofSize: pointSize)
+    }
+}
+
+/// Řádek volby písma v Nastavení jako v Salamanderu: tlačítko s nabídkou
+/// Výchozí písmo / Vlastní písmo… (FontDialog) a náhled „12 pt. Jméno (výchozí
+/// písmo)“ vysázený zvoleným písmem ve skutečné velikosti.
+final class FontChoiceRow: NSStackView {
+    /// Zvolené písmo (zápis jen překreslí náhled, změnu nehlásí).
+    var choice: FontChoice {
+        didSet { updatePreview() }
+    }
+    /// Uživatel písmo změnil (nabídkou nebo v dialogu) – Nastavení ho hned použije.
+    var onUserChange: (() -> Void)?
+
+    private let defaultChoice: FontChoice
+    private let sizeRange: ClosedRange<Double>
+    private let button = NSButton(title: "", target: nil, action: nil)
+    private let preview = NSTextField(labelWithString: "")
+
+    /// - Parameters:
+    ///   - title: titulek tlačítka i dialogu (Písmo panelu, Písmo okna)
+    ///   - defaultChoice: písmo položky Výchozí písmo
+    ///   - sizeRange: povolený rozsah velikosti v dialogu
+    init(title: String, defaultChoice: FontChoice, sizeRange: ClosedRange<Double>) {
+        self.defaultChoice = defaultChoice
+        self.sizeRange = sizeRange
+        choice = defaultChoice
+        super.init(frame: .zero)
+        button.title = title
+        button.target = self
+        button.action = #selector(buttonClicked(_:))
+        preview.lineBreakMode = .byTruncatingTail
+        orientation = .horizontal
+        spacing = 8
+        addArrangedSubview(button)
+        addArrangedSubview(preview)
+        updatePreview()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError(tr("Není podporováno"))
+    }
+
+    /// Náhled: velikost, jméno písma a druh (výchozí / vlastní), zvoleným písmem.
+    private func updatePreview() {
+        let font = choice.font
+        let name = choice.name.isEmpty ? tr("Systémové písmo") : (font.displayName ?? font.fontName)
+        let kind = choice == defaultChoice ? tr("výchozí písmo") : tr("vlastní písmo")
+        preview.stringValue = "\(Int(choice.size)) pt. \(name) (\(kind))"
+        preview.font = font
+    }
+
+    /// Tlačítko: nabídka Výchozí písmo / Vlastní písmo… pod tlačítkem (jako
+    /// v Salamanderu), zaškrtnutá je platná volba.
+    @objc private func buttonClicked(_ sender: NSButton) {
+        let menu = NSMenu()
+        let defaultItem = menu.addItem(withTitle: tr("Výchozí písmo"), action: #selector(defaultChosen(_:)), keyEquivalent: "")
+        let customItem = menu.addItem(withTitle: tr("Vlastní písmo…"), action: #selector(customChosen(_:)), keyEquivalent: "")
+        for item in [defaultItem, customItem] { item.target = self }
+        defaultItem.state = choice == defaultChoice ? .on : .off
+        customItem.state = choice == defaultChoice ? .off : .on
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+
+    /// Výchozí písmo (hned se použije).
+    @objc private func defaultChosen(_ sender: Any?) {
+        choice = defaultChoice
+        onUserChange?()
+    }
+
+    /// Vlastní písmo: dialog s ukázkou; každá změna v něm se hned použije,
+    /// Zrušit v něm vrátí předchozí písmo.
+    @objc private func customChosen(_ sender: Any?) {
+        guard let window else { return }
+        let previous = choice
+        let dialog = FontDialog(title: button.title, choice: previous, sizeRange: sizeRange)
+        dialog.onChange = { [weak self] choice in
+            self?.choice = choice
+            self?.onUserChange?()
+        }
+        dialog.begin(over: window) { [weak self] accepted in
+            guard !accepted else { return }
+            self?.choice = previous
+            self?.onUserChange?()
+        }
+    }
+}
+
+/// Sheet pro výběr písma; změny hlásí `onChange`, zavření `begin(over:completion:)`.
+final class FontDialog: NSWindowController, NSComboBoxDelegate {
+    /// Obvyklé velikosti (do pole jde napsat i jinou v povoleném rozsahu).
+    private static let commonSizes = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72]
     /// Index první rodiny v nabídce Písmo (před ní Systémové písmo a oddělovač).
     private static let firstFamilyItem = 2
 
@@ -24,27 +160,34 @@ final class PanelFontDialog: NSWindowController, NSComboBoxDelegate {
     private let families = NSFontManager.shared.availableFontFamilies
     /// PostScriptová jména řezů zvolené rodiny (pořadí jako v nabídce Řez).
     private var facePostScriptNames: [String] = []
-    /// Zvolená velikost v bodech (v rozsahu PanelFontChoice.sizeRange).
-    private var size = PanelFontChoice.defaultSize
+    /// Povolený rozsah velikosti.
+    private let sizeRange: ClosedRange<Double>
+    /// Zvolená velikost v bodech (v rozsahu `sizeRange`).
+    private var size: Double
     /// Volá se při změně písma v dialogu (Nastavení ho hned použije v panelech);
     /// psaní do pole velikosti mění jen ukázku, ohlásí se až po opuštění pole.
-    var onChange: ((PanelFontChoice) -> Void)?
+    var onChange: ((FontChoice) -> Void)?
     /// Naposledy ohlášená volba (stejná se znovu nehlásí).
-    private var reportedChoice: PanelFontChoice?
+    private var reportedChoice: FontChoice?
 
     /// Volba podle stavu dialogu: systémové písmo, nebo zvolený řez rodiny.
-    var choice: PanelFontChoice {
+    var choice: FontChoice {
         let index = facePopup.indexOfSelectedItem
         // Systémové písmo nemá řezy v seznamu – jméno zůstane prázdné.
         let name = facePostScriptNames.indices.contains(index) ? facePostScriptNames[index] : ""
-        return PanelFontChoice(name: name, size: size)
+        return FontChoice(name: name, size: size, range: sizeRange)
     }
 
-    /// - Parameter choice: písmo, které dialog ukáže po otevření
-    init(choice: PanelFontChoice) {
+    /// - Parameters:
+    ///   - title: titulek dialogu
+    ///   - choice: písmo, které dialog ukáže po otevření
+    ///   - sizeRange: povolený rozsah velikosti
+    init(title: String, choice: FontChoice, sizeRange: ClosedRange<Double> = FontChoice.sizeRange) {
+        self.sizeRange = sizeRange
+        size = choice.size
         let window = DialogWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 300),
                                   styleMask: [.titled], backing: .buffered, defer: false)
-        window.title = tr("Písmo panelu")
+        window.title = title
         super.init(window: window)
         window.onCancel = { [weak self] in self?.end(.cancel) }
         buildContent()
@@ -84,12 +227,13 @@ final class PanelFontDialog: NSWindowController, NSComboBoxDelegate {
         facePopup.action = #selector(faceChanged(_:))
 
         // Velikost: nabídka obvyklých hodnot, do pole jde napsat i jiná.
-        sizeBox.addItems(withObjectValues: Self.sizes.map(String.init))
-        sizeBox.numberOfVisibleItems = Self.sizes.count
+        // Nabídka jen s velikostmi v povoleném rozsahu.
+        let sizes = Self.commonSizes.filter { sizeRange.contains(Double($0)) }
+        sizeBox.addItems(withObjectValues: sizes.map(String.init))
+        sizeBox.numberOfVisibleItems = sizes.count
         sizeBox.delegate = self
         sizeBox.widthAnchor.constraint(equalToConstant: 80).isActive = true
-        let range = PanelFontChoice.sizeRange
-        let sizeHint = NSTextField(labelWithString: "\(Int(range.lowerBound))–\(Int(range.upperBound)) pt")
+        let sizeHint = NSTextField(labelWithString: "\(Int(sizeRange.lowerBound))–\(Int(sizeRange.upperBound)) pt")
         sizeHint.textColor = .secondaryLabelColor
         let sizeRow = NSStackView(views: [sizeBox, sizeHint])
         sizeRow.spacing = 8
@@ -156,7 +300,7 @@ final class PanelFontDialog: NSWindowController, NSComboBoxDelegate {
     /// Nastaví ovládací prvky podle volby; písmo, které už není nainstalované,
     /// se ukáže jako systémové.
     /// - Parameter choice: písmo k zobrazení
-    private func select(_ choice: PanelFontChoice) {
+    private func select(_ choice: FontChoice) {
         size = choice.size
         sizeBox.stringValue = String(Int(size))
         let font = choice.name.isEmpty ? nil : NSFont(name: choice.name, size: CGFloat(size))
@@ -242,7 +386,7 @@ final class PanelFontDialog: NSWindowController, NSComboBoxDelegate {
     private func applySize(_ text: String, report: Bool = true) {
         guard let value = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")),
               value > 0 else { return }
-        size = PanelFontChoice.clampedSize(value)
+        size = FontChoice.clampedSize(value, to: sizeRange)
         updateSample(report: report)
     }
 
