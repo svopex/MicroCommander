@@ -921,23 +921,27 @@ func probeArchive(path: String) -> Int32 {
     path.withCString { sal_probe_archive($0) }
 }
 
-/// Šifrování souborů ZIP archivu na lokálním disku (čte jen centrální adresář).
+/// Šifrování souborů archivu na lokálním disku (ZIP, 7z, RAR; TAR a gzip
+/// šifrování nemají) – čte jen hlavičky.
 /// - Parameter path: lokální cesta k archivu
-/// - Returns: počty souborů podle metody šifrování a několik cest nešifrovaných
-///   souborů jako příklad (limit určuje jádro); chyba nese popis problému
-///   archivu, který nejde přečíst
-func probeZipEncryption(path: String) -> Result<(summary: SalZipEncryption, plainExamples: [String]), CoreError> {
-    var summary = SalZipEncryption()
+/// - Returns: druh archivu (SAL_VFS_*, i při chybě) a počty souborů podle
+///   metody šifrování s několika cestami nešifrovaných souborů jako příkladem
+///   (limit určuje jádro); chyba nese popis problému archivu, který nejde přečíst
+func probeArchiveEncryption(path: String)
+    -> (kind: Int32, result: Result<(summary: SalArchiveEncryption, plainExamples: [String]), CoreError>) {
+    var summary = SalArchiveEncryption()
     let namesSize = 4096
     let errSize = 1024
     var names = [CChar](repeating: 0, count: namesSize)
     var err = [CChar](repeating: 0, count: errSize)
-    let code = path.withCString { sal_zip_probe_encryption($0, &summary, &names, namesSize, &err, errSize) }
+    let code = path.withCString { sal_archive_probe_encryption($0, &summary, &names, namesSize, &err, errSize) }
+    // Druh archivu jádro vyplní i při chybě.
+    let kind = Int32(summary.kind)
     guard code == SAL_OK else {
-        return .failure(.code(code, String(cString: err)))
+        return (kind, .failure(.code(code, String(cString: err))))
     }
     let examples = String(cString: names).split(separator: "\n").map(String.init)
-    return .success((summary, examples))
+    return (kind, .success((summary, examples)))
 }
 
 /// Formátuje velikost do lidsky čitelné podoby (B/KB/MB/GB…).

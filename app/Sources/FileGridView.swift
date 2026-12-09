@@ -129,7 +129,7 @@ final class FileGridView: NSView {
                 // zjištění jen překreslí buňky a sloupce neposkočí.
                 nameWidths = rows.map { row in
                     let mayHaveBadge = encryptionInfo(for: row) != nil
-                        || (!row.isParent && !row.item.isDir && isZipArchiveName(row.item.name))
+                        || (!row.isParent && !row.item.isDir && isProbedArchiveName(row.item.name))
                     return ceil((row.item.name as NSString).size(withAttributes: attributes).width)
                         + (mayHaveBadge ? Self.badgeSpace : 0)
                 }

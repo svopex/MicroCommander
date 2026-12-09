@@ -210,7 +210,6 @@
   "Nešifrováno": "Not encrypted",
   "Archiv nejde přečíst": "Archive cannot be read",
   "archiv nejde přečíst": "archive cannot be read",
-  "MicroCommander ho neotevře (Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu). Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.": "MicroCommander cannot open it (Enter offers extraction with a macOS tool, listed in the terminal). Other programs may extract it – but check the result, files may be missing or damaged.",
   "Archiv nejde otevřít": "Archive Cannot Be Opened",
   "„%@“ nejde otevřít:\n%@\n\nMůžete ho zkusit rozbalit nástrojem macOS (ditto, stejně jako Archivní nástroj) do nové složky:\n%@\n\nPrůběh – každý rozbalovaný soubor – uvidíte ve vestavěném terminálu; výsledek zkontrolujte.": "“%@” cannot be opened:\n%@\n\nYou can try to extract it with a macOS tool (ditto, like Archive Utility) into a new folder:\n%@\n\nYou will see the progress – every extracted file – in the built-in terminal; check the result.",
   "Rozbalit v terminálu": "Extract in Terminal",
@@ -220,5 +219,11 @@
   "Jména souborů, velikosti a data změn jsou bez hesla viditelná, pokud archiv nemá šifrovaná i jména souborů.": "File names, sizes and modification dates are visible without the password unless the archive also encrypts file names.",
   "Slabé šifrování starého RAR": "Weak old RAR encryption",
   "Šifra archivů RAR 1.5 a 2.0 je slabá a prolomitelná bez ohledu na sílu hesla; RAR 3 a novější používá AES.": "The cipher of RAR 1.5 and 2.0 archives is weak and can be broken regardless of password strength; RAR 3 and newer use AES.",
-  "šifrováno – stará šifra RAR (slabé)": "encrypted – old RAR cipher (weak)"
+  "šifrováno – stará šifra RAR (slabé)": "encrypted – old RAR cipher (weak)",
+  "Archiv je šifrovaný celý včetně jmen souborů – bez hesla není vidět ani seznam souborů, jejich velikosti či data změn.": "The whole archive is encrypted, including file names – without the password not even the file list, sizes or modification dates are visible.",
+  "Formát TAR ani gzip šifrování neumí – citlivá data zabalte do ZIP nebo 7z s AES-256 (⌥F5).": "Neither TAR nor gzip supports encryption – pack sensitive data into ZIP or 7z with AES-256 (⌥F5).",
+  "MicroCommander ho neotevře. Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.": "MicroCommander cannot open it. Other programs may unpack it – but check the result, files may be missing or damaged.",
+  "Šifrováno %@ i se jmény souborů": "Encrypted with %@ including file names",
+  "šifrováno – %@ i jména souborů": "encrypted – %@ including file names",
+  "Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu.": "Enter offers to unpack it with the macOS tool, showing progress in the terminal."
 }

@@ -5,6 +5,7 @@
 - 7z and RAR archives open like a folder (Enter, ⌥F6 unpack, search in archives): 7z with LZMA/LZMA2, PPMd, BZip2, Deflate and BCJ filters, RAR 1.5–4.x and RAR5 including solid and multi-volume archives. Password-protected archives (AES-256, AES-128 for RAR 3/4) are read after entering the password; an archive with encrypted file names asks for it before opening. .7z and .rar files get the same archive icon as ZIP in the panel.
 - Pack (⌥F5) can create 7z (LZMA2, solid blocks) besides ZIP, with AES-256 encryption and optionally encrypted file names. ZIP stays the default; the format is switched by the Format popup or by the .zip/.7z extension in the path, and the dialog remains fully keyboard-operable.
 - Pack (⌥F5) can also create TAR and TAR.GZ (no encryption, with Unix permissions); a standalone .gz file (without TAR inside) opens as an archive with the single unpacked file.
+- The “C” encryption badge after the name now also appears on .7z and .rar files besides ZIP (green = AES, also with encrypted file names; red = old RAR cipher or only partly encrypted; grey crossed-out = no password; orange “!” = unreadable), and a grey crossed-out one on .tar, .tar.gz and .gz files, which cannot be encrypted.
 
 ## 0.8.0 – 2026-12-09
 

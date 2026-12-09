@@ -97,6 +97,117 @@ pub(crate) fn open_archive_with_password(path: &Path, password: Option<&str>) ->
     Ok(Some(vfs))
 }
 
+/// Souhrn šifrování souborů archivu (podklad pro odznak u souboru archivu
+/// v panelu). Počítají se jen soubory, adresáře šifrované nebývají.
+/// Rozložení odpovídá SalArchiveEncryption v microcommander.h (FFI ho předává beze změny).
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EncryptionSummary {
+    /// Nešifrované neprázdné soubory (bez symbolických odkazů). Prázdné se
+    /// nepočítají: nemají co chránit a některé programy je nešifrují ani
+    /// v zaheslovaném archivu.
+    pub plain: u32,
+    /// Slabě šifrované soubory (ZipCrypto, stará šifra RAR 1.5/2.0).
+    pub zipcrypto: u32,
+    pub aes128: u32,
+    pub aes192: u32,
+    pub aes256: u32,
+    /// Nešifrované symbolické odkazy. Do `plain` se nepočítají: položka odkazu
+    /// obsahuje jen cestu k cíli, ne data, a programy (např. libarchive) je
+    /// nešifrují ani v zaheslovaném archivu – archiv by byl zbytečně „částečně šifrovaný“.
+    pub symlinks: u32,
+    /// Šifrované hlavičky (7z, RAR): kód metody (`ItemEncryption` jako číslo,
+    /// např. 4 = AES-256), 0 = jména souborů jsou vidět. Bez hesla pak nejde
+    /// nic spočítat – počty výše zůstávají nulové.
+    pub names_encryption: u32,
+    /// Druh archivu (`VfsKind::as_i32`, SAL_VFS_* v hlavičce).
+    pub kind: u32,
+}
+
+/// Nejvyšší počet příkladů nešifrovaných souborů ve výsledku zjištění.
+pub(crate) const PLAIN_EXAMPLES_LIMIT: usize = 5;
+
+/// Výsledek zjištění šifrování archivu: souhrn podle metod a příklady
+/// nešifrovaných neprázdných souborů (nejvýš `PLAIN_EXAMPLES_LIMIT`, v pořadí archivu).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct EncryptionProbe {
+    pub summary: EncryptionSummary,
+    pub plain_examples: Vec<String>,
+}
+
+impl EncryptionProbe {
+    /// Započte jeden soubor archivu (položku, která není adresářem). Nešifrovaný
+    /// neprázdný soubor je i příkladem pro vysvětlení u částečně šifrovaného
+    /// archivu (prvních `PLAIN_EXAMPLES_LIMIT`; jméno se upraví jen u nich).
+    ///
+    /// Parametry:
+    /// - `raw_name` – jméno položky tak, jak je v archivu,
+    /// - `encryption` – šifrování souboru,
+    /// - `size` – rozbalená velikost,
+    /// - `symlink` – položka je symbolický odkaz.
+    pub(crate) fn add(&mut self, raw_name: &str, encryption: ItemEncryption, size: u64, symlink: bool) {
+        let summary = &mut self.summary;
+        match encryption {
+            ItemEncryption::None if symlink => summary.symlinks += 1,
+            ItemEncryption::None if size > 0 => {
+                summary.plain += 1;
+                if self.plain_examples.len() < PLAIN_EXAMPLES_LIMIT {
+                    self.plain_examples.push(canonical_entry_name(raw_name));
+                }
+            }
+            ItemEncryption::None => {}
+            ItemEncryption::ZipCrypto => summary.zipcrypto += 1,
+            ItemEncryption::Aes128 => summary.aes128 += 1,
+            ItemEncryption::Aes192 => summary.aes192 += 1,
+            ItemEncryption::Aes256 => summary.aes256 += 1,
+        }
+    }
+}
+
+/// Druh archivu podle přípony jména (jiný než ZIP); None = jiná přípona.
+fn archive_kind_by_name(path: &Path) -> Option<VfsKind> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    [(".tar.gz", VfsKind::Tar), (".tgz", VfsKind::Tar), (".tar", VfsKind::Tar), (".gz", VfsKind::Gzip), (".7z", VfsKind::SevenZip), (".rar", VfsKind::Rar)]
+        .iter()
+        .find(|(extension, _)| name.ends_with(extension))
+        .map(|(_, kind)| *kind)
+}
+
+/// Zjistí šifrování archivu na disku bez jeho otevření jako VFS (pro odznak
+/// u souboru archivu ve výpisu lokálního adresáře). Čte jen hlavičky, obsah
+/// souborů ne. TAR a samostatný gzip šifrování nemají – souhrn je prázdný
+/// (bez hesla).
+///
+/// - Returns: druh archivu (podle podpisu, u poškozeného podle přípony, jinak
+///   ZIP – i při chybě, aby UI vědělo, zda nabídnout rozbalení nástrojem ZIP)
+///   a souhrn, nebo chybu s popisem problému archivu, který nejde přečíst
+pub fn probe_encryption(path: &Path) -> (VfsKind, SalResult<EncryptionProbe>) {
+    let signature = probe_archive(path);
+    let kind = signature.or_else(|| archive_kind_by_name(path)).unwrap_or(VfsKind::Zip);
+    let result = match (signature, kind) {
+        // Přípona jiného formátu bez jeho podpisu: poškozený nebo neúplný soubor.
+        (None, VfsKind::SevenZip | VfsKind::Rar | VfsKind::Tar | VfsKind::Gzip) => {
+            let format = match kind {
+                VfsKind::SevenZip => "7z",
+                VfsKind::Rar => "RAR",
+                VfsKind::Tar => "TAR",
+                _ => "gzip",
+            };
+            Err(SalError::Io(crate::i18n::trf("Soubor není platný archiv {} – je poškozený nebo neúplný.", &[&format])))
+        }
+        (_, VfsKind::SevenZip) => crate::sevenzfs::probe_encryption(path),
+        (_, VfsKind::Rar) => crate::rarfs::probe_encryption(path),
+        (_, VfsKind::Tar | VfsKind::Gzip) => Ok(EncryptionProbe::default()),
+        // ZIP (i bez podpisu – popis zná typické problémy ZIPu).
+        _ => crate::zipfs::probe_encryption(path),
+    };
+    let result = result.map(|mut probe| {
+        probe.summary.kind = kind.as_i32() as u32;
+        probe
+    });
+    (kind, result)
+}
+
 /// Chyba zápisu do archivu otevřeného jen pro čtení (7z, RAR).
 pub(crate) fn readonly_error() -> SalError {
     SalError::Io(crate::i18n::tr("Otevřený archiv je jen pro čtení – nelze do něj zapisovat ani v něm mazat a přejmenovávat."))

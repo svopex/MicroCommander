@@ -26,7 +26,8 @@ use crate::ops::{delete_items, transfer_items, OverwriteMode, ProgressCallback};
 use crate::pack::{pack_7z, pack_tar, pack_zip, PackEncryption};
 use crate::sftp::{SftpAuth, SftpFs};
 use crate::vfs::{Vfs, VfsItem};
-use crate::zipfs::{EncryptionSummary, ZipFs};
+use crate::archive::EncryptionSummary;
+use crate::zipfs::ZipFs;
 use crate::ftp::FtpFs;
 
 // ---------------------------------------------------------------------------
@@ -884,7 +885,7 @@ pub unsafe extern "C" fn sal_probe_archive(path: *const c_char) -> i32 {
 /// `path` platný C řetězec, `out` ukazatel na zapisovatelnou strukturu (nebo NULL),
 /// `plain_names` buffer délky `plain_names_len` (nebo NULL).
 #[no_mangle]
-pub unsafe extern "C" fn sal_zip_probe_encryption(
+pub unsafe extern "C" fn sal_archive_probe_encryption(
     path: *const c_char,
     out: *mut EncryptionSummary,
     plain_names: *mut c_char,
@@ -893,15 +894,22 @@ pub unsafe extern "C" fn sal_zip_probe_encryption(
     err_len: usize,
 ) -> i32 {
     let Some(path_str) = opt_string(path) else {
-        write_invalid_args(err, err_len, "sal_zip_probe_encryption");
+        write_invalid_args(err, err_len, "sal_archive_probe_encryption");
         return crate::error::SAL_ERR_GENERIC;
     };
     if out.is_null() {
-        write_invalid_args(err, err_len, "sal_zip_probe_encryption");
+        write_invalid_args(err, err_len, "sal_archive_probe_encryption");
         return crate::error::SAL_ERR_GENERIC;
     }
-    // Poškozený nebo nečitelný archiv vrací jen kód chyby – UI odznak nezobrazí.
-    match catch(|| crate::zipfs::probe_encryption(Path::new(&path_str))) {
+    // Poškozený nebo nečitelný archiv vrací kód chyby a popis problému; druh
+    // archivu jde do `out` vždy (UI podle něj nabídne rozbalení nástrojem ZIP).
+    // Panika uvnitř zjišťování se hlásí jako chyba (druh pak neznámý – ZIP).
+    let (kind, result) = match catch(|| Ok(crate::archive::probe_encryption(Path::new(&path_str)))) {
+        Ok(pair) => pair,
+        Err(error) => (crate::vfs::VfsKind::Zip, Err(error)),
+    };
+    *out = EncryptionSummary { kind: kind.as_i32() as u32, ..Default::default() };
+    match result {
         Ok(probe) => {
             *out = probe.summary;
             // Příklady nešifrovaných souborů oddělené novým řádkem (konec řádku

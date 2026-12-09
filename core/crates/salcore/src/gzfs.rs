@@ -184,6 +184,9 @@ mod tests {
         encoder.write_all(b"obsah zpravy").unwrap();
         encoder.finish().unwrap();
         assert_eq!(archive::probe_archive(&plain), Some(VfsKind::Gzip));
+        // Gzip šifrování nemá: prázdný souhrn s druhem archivu.
+        let probe = archive::probe_encryption(&plain).1.unwrap();
+        assert_eq!(probe.summary, archive::EncryptionSummary { kind: VfsKind::Gzip.as_i32() as u32, ..Default::default() });
         let vfs = GzipFs::open(&plain).unwrap();
         let items = vfs.list("/").unwrap();
         assert_eq!((items[0].name.as_str(), items[0].size), ("zprava.txt", 12));

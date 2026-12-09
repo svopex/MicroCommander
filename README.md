@@ -50,9 +50,9 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   rychlé hledání psaním, historie, automatické obnovení po změně zvenku, víc oken.
 - **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ/7z/RAR a samostatný .gz (jen čtení,
   i zaheslované ZIP AES/ZipCrypto, 7z a RAR AES i se šifrovanými jmény – heslo se zadá
-  už při vstupu, RAR i vícedílné; odznak „C“ za jménem ZIPu či položky: červený =
-  ZipCrypto nebo jen část šifrovaná, zelený = AES, šedý přeškrtnutý = bez hesla,
-  oranžový „!“ = ZIP nejde přečíst; klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
+  už při vstupu, RAR i vícedílné; odznak „C“ za jménem archivu či položky: červený =
+  ZipCrypto/starý RAR nebo jen část šifrovaná, zelený = AES (i šifrovaná jména), šedý
+  přeškrtnutý = bez hesla (TAR, GZ vždy), oranžový „!“ = nejde přečíst; klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
   sdílené složky sítě Windows (SMB, připojené do `/Volumes`); kopie, přesun a mazání mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,
   přejmenování v panelu, Duplikovat, Zabalit (⌥F5: výchozí ZIP, i AES-256; 7z s AES-256

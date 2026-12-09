@@ -1093,10 +1093,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             runInTerminal("./" + shellQuote(item.name), in: parentPath(path))
             return
         }
-        // ZIP, o kterém kontrola na pozadí už ví, že nejde přečíst: popis problému
-        // a nabídka hned, bez opakovaného (u velkého archivu pomalého) parsování.
-        if let problem = panel.encryptionInfo(for: item)?.problem, let path = panel.localPath(of: item.name) {
-            offerExternalUnzip(archivePath: path, name: item.name, problem: problem)
+        // Archiv, o kterém kontrola na pozadí už ví, že nejde přečíst: popis problému
+        // (u ZIPu s nabídkou) hned, bez opakovaného (u velkého archivu pomalého) parsování.
+        if let info = panel.encryptionInfo(for: item), let problem = info.problem, let path = panel.localPath(of: item.name) {
+            reportUnreadableArchive(path: path, name: item.name, problem: problem, isZip: info.archiveKind == SAL_VFS_ZIP)
             return
         }
         withLocalFile(item, in: panel) { [weak self] path in
@@ -1113,7 +1113,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             } catch {
                 // Archiv, který jádro nepřečte, se nepředá potichu jiné aplikaci
                 // (Archivní nástroj by rozbaloval bez dotazu a neviditelně).
-                self.reportUnreadableArchive(path: path, name: item.name, error: error)
+                self.reportUnreadableArchive(path: path, name: item.name, problem: error.localizedDescription)
             }
         }
     }
@@ -1155,12 +1155,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
     /// - Parameters:
     ///   - path: lokální cesta k archivu
     ///   - name: jméno archivu pro text
-    ///   - error: chyba od jádra
-    private func reportUnreadableArchive(path: String, name: String, error: Error) {
-        if probeArchive(path: path) == SAL_VFS_ZIP {
-            offerExternalUnzip(archivePath: path, name: name, problem: error.localizedDescription)
+    ///   - problem: popis problému od jádra
+    ///   - isZip: je to ZIP (známo ze zjištění na pozadí); nil = rozhodne podpis
+    ///     souboru, jinak přípona
+    private func reportUnreadableArchive(path: String, name: String, problem: String, isZip: Bool? = nil) {
+        if isZip ?? (probeArchive(path: path) == SAL_VFS_ZIP || isZipFileName(name)) {
+            offerExternalUnzip(archivePath: path, name: name, problem: problem)
         } else {
-            showAlert(title: tr("Archiv nejde otevřít"), text: tr("„%@“ nejde otevřít:\n%@", name, error.localizedDescription))
+            showAlert(title: tr("Archiv nejde otevřít"), text: tr("„%@“ nejde otevřít:\n%@", name, problem))
         }
     }
 
@@ -2169,7 +2171,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
                 return
             }
         } catch {
-            reportUnreadableArchive(path: path, name: item.name, error: error)
+            reportUnreadableArchive(path: path, name: item.name, problem: error.localizedDescription)
             return
         }
         guard target.location.vfs.writable else {

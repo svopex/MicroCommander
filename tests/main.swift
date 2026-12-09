@@ -122,8 +122,8 @@ func run() throws {
     try corePackZip(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: zipPath, state: state)
     expect(FileManager.default.fileExists(atPath: zipPath), "ZIP archiv vytvořen")
     expect(probeArchive(path: zipPath) == SAL_VFS_ZIP, "probe rozpoznal ZIP")
-    expect((try? probeZipEncryption(path: zipPath).get())?.plainExamples == ["a.txt", "pod/b.txt"],
-           "sal_zip_probe_encryption vrátí nešifrované soubory jako příklady")
+    expect((try? probeArchiveEncryption(path: zipPath).result.get())?.plainExamples == ["a.txt", "pod/b.txt"],
+           "sal_archive_probe_encryption vrátí nešifrované soubory jako příklady")
     guard let zipVfs = Vfs.openZip(path: zipPath) else {
         print("FAIL otevření ZIP archivu")
         exit(1)
@@ -168,22 +168,22 @@ func run() throws {
     expect(aesItems.first?.isEncrypted == true, "položka pod/b.txt má příznak šifrování")
     expect(aesItems.first?.encryptionMethod == SAL_ENC_AES256, "položka pod/b.txt má příznak AES-256")
     // Šifrování souboru .zip bez otevření archivu (odznak v panelu): AES-256 i ZipCrypto.
-    let aesSummary = (try? probeZipEncryption(path: aesPath).get())?.summary
+    let aesSummary = (try? probeArchiveEncryption(path: aesPath).result.get())?.summary
     expect(aesSummary?.aes256 == 2 && aesSummary?.plain == 0 && aesSummary?.zipcrypto == 0,
-           "sal_zip_probe_encryption hlásí 2 soubory AES-256")
+           "sal_archive_probe_encryption hlásí 2 soubory AES-256")
     let zipCryptoPath = base + "/stare.zip"
     try corePackZip(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: zipCryptoPath,
                     encryption: .zipCrypto("stare"), state: state)
-    let zipCryptoSummary = (try? probeZipEncryption(path: zipCryptoPath).get())?.summary
+    let zipCryptoSummary = (try? probeArchiveEncryption(path: zipCryptoPath).result.get())?.summary
     expect(zipCryptoSummary?.zipcrypto == 2 && zipCryptoSummary?.aes256 == 0,
-           "sal_zip_probe_encryption hlásí 2 soubory ZipCrypto")
+           "sal_archive_probe_encryption hlásí 2 soubory ZipCrypto")
     let zipCryptoItems = try Vfs.openZip(path: zipCryptoPath)?.list("/pod") ?? []
     expect(zipCryptoItems.first?.encryptionMethod == SAL_ENC_ZIPCRYPTO, "položka ZipCrypto archivu má příznak ZipCrypto")
     // Soubor, který není ZIP: zjištění i otevření selžou se srozumitelným popisem.
-    if case .failure(let probeError) = probeZipEncryption(path: srcDir + "/a.txt") {
-        expect(probeError.localizedDescription.contains("není ZIP"), "sal_zip_probe_encryption popíše soubor, který není ZIP")
+    if case .failure(let probeError) = probeArchiveEncryption(path: srcDir + "/a.txt").result {
+        expect(probeError.localizedDescription.contains("není ZIP"), "sal_archive_probe_encryption popíše soubor, který není ZIP")
     } else {
-        expect(false, "sal_zip_probe_encryption odmítne soubor, který není ZIP")
+        expect(false, "sal_archive_probe_encryption odmítne soubor, který není ZIP")
     }
     do {
         _ = try Vfs.openZipChecked(path: srcDir + "/a.txt")
@@ -226,7 +226,7 @@ func run() throws {
         expect(process.terminationStatus == 0 && content == "obsah b", "bsdtar (libarchive) rozbalil AES-256 archiv")
 
         // Opačný směr: archiv zašifrovaný libarchive (AES-256, AES-128 i ZipCrypto) čte naše jádro.
-        let methods: [(String, String, KeyPath<SalZipEncryption, UInt32>)] =
+        let methods: [(String, String, KeyPath<SalArchiveEncryption, UInt32>)] =
             [("aes256", "AES-256", \.aes256), ("aes128", "AES-128", \.aes128), ("traditional", "ZipCrypto", \.zipcrypto)]
         for (method, label, count) in methods {
             let foreign = base + "/foreign-\(method).zip"
@@ -248,7 +248,7 @@ func run() throws {
             let text = try? String(contentsOfFile: out + "/a.txt", encoding: .utf8)
             expect(foreignVfs.hasEncrypted && text == "obsah a", "jádro přečetlo \(label) archiv z bsdtar")
             // Metodu šifrování cizího archivu jádro rozliší stejně jako u vlastního.
-            expect((try? probeZipEncryption(path: foreign).get())?.summary[keyPath: count] == 1, "sal_zip_probe_encryption pozná \(label) archiv z bsdtar")
+            expect((try? probeArchiveEncryption(path: foreign).result.get())?.summary[keyPath: count] == 1, "sal_archive_probe_encryption pozná \(label) archiv z bsdtar")
         }
     }
 
@@ -283,6 +283,10 @@ func run() throws {
                  overwrite: .overwrite, state: ProgressState())
     let sevenText = try? String(contentsOfFile: sevenOut + "/pod/b.txt", encoding: .utf8)
     expect(sevenText == "obsah b", "obsah rozbaleného 7z odpovídá")
+    // Odznak u souboru 7z se šifrovanými jmény: metoda hlaviček a druh archivu.
+    let sevenProbe = (try? probeArchiveEncryption(path: sevenPath).result.get())?.summary
+    expect(sevenProbe?.names_encryption == SAL_ENC_AES256 && sevenProbe?.kind == UInt32(SAL_VFS_7Z),
+           "sal_archive_probe_encryption pozná 7z se šifrovanými jmény")
     // Nešifrovaný 7z musí přečíst i libarchive (bsdtar) – nezávislá implementace.
     let plainSeven = base + "/otevrene.7z"
     try corePack7z(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: plainSeven,
@@ -305,6 +309,8 @@ func run() throws {
         let tarPath = base + "/" + fileName
         try corePackTar(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: tarPath, gzip: gzip, state: state)
         expect(probeArchive(path: tarPath) == SAL_VFS_TAR, "probe rozpoznal \(fileName)")
+        let tarProbe = (try? probeArchiveEncryption(path: tarPath).result.get())?.summary
+        expect(tarProbe?.kind == UInt32(SAL_VFS_TAR) && tarProbe?.aes256 == 0, "\(fileName) má odznak bez hesla")
         let external = base + "/bsdtar-" + fileName
         try FileManager.default.createDirectory(atPath: external, withIntermediateDirectories: true)
         let process = Process()

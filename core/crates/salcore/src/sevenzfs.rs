@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 
 use sevenz_rust2::{Archive, BlockDecoder, Error as SevenZipError, Password};
 
-use crate::archive::{self, canonical_entry_name, PasswordSlot};
+use crate::archive::{self, canonical_entry_name, EncryptionProbe, PasswordSlot};
 use crate::error::{SalError, SalResult};
 use crate::pump::{self, ChannelReader, ChannelWriter, Chunk, DecoderWorker, WorkerContext, WORKER_IDLE_TIMEOUT};
 use crate::vfs::{ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
@@ -69,6 +69,35 @@ fn map_error(error: SevenZipError, password_given: bool) -> SalError {
         SevenZipError::FileNotFound => SalError::NotFound,
         other @ (SevenZipError::Io(..) | SevenZipError::FileOpen(..)) => file_error(other).unwrap_or(SalError::NotFound),
         other => SalError::Io(crate::i18n::trf("Archiv 7z nejde přečíst ({}).", &[&other])),
+    }
+}
+
+/// Zjistí šifrování 7z archivu z hlaviček (pro odznak v panelu). Šifrované
+/// hlavičky bez hesla nejdou přečíst – souhrn pak nese jen jejich metodu.
+pub(crate) fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
+    let mut probe = EncryptionProbe::default();
+    match Archive::open(archive_path) {
+        Ok(archive) => {
+            for (file_index, file) in archive.files.iter().enumerate() {
+                if file.is_directory || file.is_anti_item {
+                    continue;
+                }
+                probe.add(&file.name, file_encryption(&archive, file_index), file.size, false);
+            }
+        }
+        Err(SevenZipError::PasswordRequired) => probe.summary.names_encryption = ItemEncryption::Aes256 as u32,
+        Err(error) => return Err(map_error(error, false)),
+    }
+    Ok(probe)
+}
+
+/// Šifrování souboru archivu: AES-256, pokud má data v šifrovaném bloku.
+fn file_encryption(archive: &Archive, file_index: usize) -> ItemEncryption {
+    let has_stream = archive.files.get(file_index).is_some_and(|file| file.has_stream);
+    if has_stream && archive.is_file_encrypted(file_index) {
+        ItemEncryption::Aes256
+    } else {
+        ItemEncryption::None
     }
 }
 
@@ -231,11 +260,7 @@ impl SevenZipFs {
                 continue;
             }
             let block_index = if file.has_stream { archive.stream_map.file_block_index.get(file_index).copied().flatten() } else { None };
-            let encryption = if block_index.is_some() && archive.is_file_encrypted(file_index) {
-                ItemEncryption::Aes256
-            } else {
-                ItemEncryption::None
-            };
+            let encryption = file_encryption(&archive, file_index);
             any_encrypted |= encryption.is_encrypted();
             let entry = SevenZipIndexEntry {
                 file_index,
@@ -473,6 +498,25 @@ mod tests {
         let vfs = SevenZipFs::open(&dest, Some("heslo123")).unwrap();
         assert!(vfs.has_encrypted());
         assert_eq!(read_all(&vfs, "/pod/b.txt").unwrap(), b"tajny obsah b");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn test_probe_encryption() {
+        // Bez hesla: nešifrované neprázdné soubory a druh archivu.
+        let (base, dest) = packed("probe-plain", None, false);
+        let probe = archive::probe_encryption(&dest).1.unwrap();
+        assert_eq!((probe.summary.plain, probe.summary.aes256, probe.summary.kind), (3, 0, VfsKind::SevenZip.as_i32() as u32));
+        fs::remove_dir_all(&base).unwrap();
+        // AES obsahu: soubory s daty šifrované (prázdný soubor se nepočítá).
+        let (base, dest) = packed("probe-aes", Some("heslo"), false);
+        let probe = archive::probe_encryption(&dest).1.unwrap();
+        assert_eq!((probe.summary.plain, probe.summary.aes256, probe.summary.names_encryption), (0, 3, 0));
+        fs::remove_dir_all(&base).unwrap();
+        // Šifrovaná jména: jen metoda hlaviček.
+        let (base, dest) = packed("probe-hdr", Some("heslo"), true);
+        let probe = archive::probe_encryption(&dest).1.unwrap();
+        assert_eq!(probe.summary.names_encryption, ItemEncryption::Aes256 as u32);
         fs::remove_dir_all(&base).unwrap();
     }
 

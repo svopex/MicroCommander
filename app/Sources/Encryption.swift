@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Open Samandarin Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Odznak „C“ u šifrovaných ZIP archivů a jejich položek: model šifrování
-// (ZipCrypto / AES), cache zjištěného šifrování souborů .zip na lokálním
-// disku, obrázek odznaku a popover s vysvětlením po kliknutí.
-// Červený odznak = slabá ochrana (ZipCrypto nebo jen část souborů šifrovaná),
-// zelený = všechny neprázdné soubory šifrované AES, šedý přeškrtnutý = ZIP
-// bez hesla, oranžový vykřičník = ZIP nejde přečíst (poškozený, neúplný…);
-// poslední dva jen u souboru .zip, ne u položek uvnitř archivu.
+// Odznak „C“ u archivů (ZIP, 7z, RAR, TAR, TAR.GZ, GZ) a šifrovaných položek
+// uvnitř nich: model šifrování (ZipCrypto / stará šifra RAR / AES, šifrovaná
+// jména), cache zjištěného šifrování souborů archivů na lokálním disku,
+// obrázek odznaku a popover s vysvětlením po kliknutí.
+// Červený odznak = slabá ochrana (ZipCrypto, stará šifra RAR nebo jen část
+// souborů šifrovaná), zelený = všechny neprázdné soubory (nebo celý archiv
+// i se jmény) šifrované AES, šedý přeškrtnutý = archiv bez hesla (TAR a gzip
+// vždy), oranžový vykřičník = archiv nejde přečíst (poškozený, neúplný…);
+// poslední dva jen u souboru archivu, ne u položek uvnitř archivu.
 
 import AppKit
 import microcommander
 
-/// Šifrování ZIP archivu (soubor .zip ve výpisu) nebo jedné položky uvnitř
+/// Šifrování archivu (soubor archivu ve výpisu) nebo jedné položky uvnitř
 /// otevřeného archivu – počty souborů podle metody šifrování.
 struct EncryptionInfo: Equatable {
     /// Nešifrované neprázdné soubory (jen u celého archivu).
@@ -29,9 +31,13 @@ struct EncryptionInfo: Equatable {
     var plainExamples: [String] = []
     /// Popis problému archivu, který nejde přečíst (od jádra); nil = archiv je v pořádku.
     var problem: String?
-    /// Druh archivu (SAL_VFS_*): u položek 7z a RAR se texty liší od ZIPu
-    /// (jiné AES, slabá šifra starého RAR místo ZipCrypto, šifrovaná jména).
+    /// Druh archivu (SAL_VFS_*; 0 = neznámý): u 7z, RAR, TAR a gzip se texty
+    /// liší od ZIPu (jiné AES, slabá šifra starého RAR místo ZipCrypto,
+    /// šifrovaná jména, formát bez šifrování).
     var archiveKind: Int32 = SAL_VFS_ZIP
+    /// Šifrované hlavičky 7z/RAR (bez hesla nejsou vidět ani jména): kód metody
+    /// SAL_ENC_*, 0 = jména jsou vidět. Počty souborů pak zůstávají nulové.
+    var namesEncryption: UInt32 = 0
 
     /// Šifrování položky otevřeného archivu podle jejích příznaků.
     /// - Parameters:
@@ -40,20 +46,27 @@ struct EncryptionInfo: Equatable {
     init?(item: Item, archiveKind: Int32) {
         guard item.isEncrypted else { return nil }
         self.archiveKind = archiveKind
-        // Kód metody z příznaků; neznámý kód se bere jako ZipCrypto (slabší varianta).
-        switch item.encryptionMethod {
-        case SAL_ENC_AES256: aes256 = 1
-        case SAL_ENC_AES192: aes192 = 1
-        case SAL_ENC_AES128: aes128 = 1
-        default: zipCrypto = 1
+        count(method: item.encryptionMethod)
+    }
+
+    /// Započte jeden šifrovaný soubor podle kódu metody SAL_ENC_*; neznámý kód
+    /// se bere jako ZipCrypto (slabší varianta).
+    private mutating func count(method: UInt32) {
+        switch method {
+        case SAL_ENC_AES256: aes256 += 1
+        case SAL_ENC_AES192: aes192 += 1
+        case SAL_ENC_AES128: aes128 += 1
+        default: zipCrypto += 1
         }
     }
 
     /// Šifrování celého archivu podle souhrnu z jádra (i archivu bez hesla).
     /// - Parameters:
-    ///   - summary: výsledek sal_zip_probe_encryption
+    ///   - summary: výsledek sal_archive_probe_encryption
     ///   - plainExamples: příklady nešifrovaných souborů
-    init(archive summary: SalZipEncryption, plainExamples: [String]) {
+    init(archive summary: SalArchiveEncryption, plainExamples: [String]) {
+        archiveKind = Int32(summary.kind)
+        namesEncryption = summary.names_encryption
         plain = summary.plain
         zipCrypto = summary.zipcrypto
         aes128 = summary.aes128
@@ -61,15 +74,22 @@ struct EncryptionInfo: Equatable {
         aes256 = summary.aes256
         symlinks = summary.symlinks
         isArchive = true
+        // Šifrovaná jména: počty bez hesla nejsou známé – metoda hlaviček určí sílu AES.
+        if namesEncryption != 0 {
+            count(method: namesEncryption)
+        }
         // Příklady se ukazují jen u částečně šifrovaného archivu; u archivu bez
         // hesla by jen zabíraly místo v cache.
         self.plainExamples = encryptedCount > 0 ? plainExamples : []
     }
 
     /// Archiv, který nejde přečíst (poškozený, neúplný, nepodporovaný…).
-    /// - Parameter problem: popis problému od jádra
-    init(problem: String) {
+    /// - Parameters:
+    ///   - problem: popis problému od jádra
+    ///   - archiveKind: druh archivu od jádra (SAL_VFS_*)
+    init(problem: String, archiveKind: Int32) {
         self.problem = problem
+        self.archiveKind = archiveKind
         isArchive = true
     }
 
@@ -85,6 +105,8 @@ struct EncryptionInfo: Equatable {
         case partial
         /// Všechny neprázdné soubory jsou šifrované AES.
         case aes
+        /// Celý archiv je šifrovaný AES včetně jmen souborů (7z, RAR).
+        case aesWithNames
     }
 
     /// Počet šifrovaných souborů.
@@ -93,6 +115,8 @@ struct EncryptionInfo: Equatable {
     /// Úroveň ochrany podle počtů (ZipCrypto má přednost před částečným šifrováním).
     var protection: Protection {
         if let problem { return .unreadable(problem) }
+        // Šifrovaná jména: celý archiv je chráněný AES (počty bez hesla nejsou známé).
+        if namesEncryption != 0 { return .aesWithNames }
         if encryptedCount == 0 { return .none }
         if zipCrypto > 0 { return .zipCrypto }
         return plain > 0 ? .partial : .aes
@@ -107,6 +131,9 @@ struct EncryptionInfo: Equatable {
         "AES-" + [(aes128, "128"), (aes192, "192"), (aes256, "256")].filter { $0.0 > 0 }.map(\.1).joined(separator: "/")
     }
 
+    /// Archiv formátu, který šifrovat neumí (TAR, gzip)?
+    private var formatWithoutEncryption: Bool { archiveKind == SAL_VFS_TAR || archiveKind == SAL_VFS_GZ }
+
     /// Nadpis vysvětlení (a začátek tooltipu).
     var title: String {
         switch protection {
@@ -115,6 +142,7 @@ struct EncryptionInfo: Equatable {
         case .zipCrypto: return isRar ? tr("Slabé šifrování starého RAR") : tr("Slabé šifrování ZipCrypto")
         case .partial: return tr("Archiv je šifrovaný jen částečně")
         case .aes: return tr("Šifrováno %@", aesName)
+        case .aesWithNames: return tr("Šifrováno %@ i se jmény souborů", aesName)
         }
     }
 
@@ -123,6 +151,7 @@ struct EncryptionInfo: Equatable {
         switch protection {
         case .unreadable: return tr("archiv nejde přečíst")
         case .none: return tr("nešifrováno (bez hesla)")
+        case .aesWithNames: return tr("šifrováno – %@ i jména souborů", aesName)
         case .zipCrypto, .partial, .aes: break
         }
         let weak = isRar ? tr("šifrováno – stará šifra RAR (slabé)") : tr("šifrováno – ZipCrypto (slabé)")
@@ -142,8 +171,20 @@ struct EncryptionInfo: Equatable {
     /// Odstavce vysvětlení v popoveru.
     var explanation: [String] {
         // Archiv, který nejde přečíst: popis problému a co s ním.
-        if case .unreadable(let problem) = protection {
-            return [problem, tr("MicroCommander ho neotevře (Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu). Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.")]
+        switch protection {
+        case .unreadable(let problem):
+            // Rozbalení nástrojem macOS (ditto) se nabízí jen u ZIPu.
+            var paragraphs = [problem, tr("MicroCommander ho neotevře. Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.")]
+            if archiveKind == SAL_VFS_ZIP {
+                paragraphs.append(tr("Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu."))
+            }
+            return paragraphs
+        // Šifrovaná jména (7z, RAR): bez hesla není co počítat ani vypsat.
+        case .aesWithNames:
+            return [tr("Archiv je šifrovaný celý včetně jmen souborů – bez hesla není vidět ani seznam souborů, jejich velikosti či data změn."),
+                    tr("%@ je silné šifrování; bezpečnost závisí na síle hesla.", aesName)]
+        case .none, .zipCrypto, .partial, .aes:
+            break
         }
         // Archiv bez hesla: jen upozornění, počet souborů a doporučení.
         if protection == .none {
@@ -151,7 +192,10 @@ struct EncryptionInfo: Equatable {
             if plain > 0 {
                 paragraphs.append(tr("Soubory v archivu: %@.", tr("%@× nešifrováno", String(plain))))
             }
-            paragraphs.append(tr("Citlivá data zabalte se šifrováním AES-256 (⌥F5)."))
+            // TAR a gzip heslo neumí vůbec – doporučení jiného formátu.
+            paragraphs.append(formatWithoutEncryption
+                ? tr("Formát TAR ani gzip šifrování neumí – citlivá data zabalte do ZIP nebo 7z s AES-256 (⌥F5).")
+                : tr("Citlivá data zabalte se šifrováním AES-256 (⌥F5)."))
             return paragraphs
         }
         var paragraphs: [String] = []
@@ -207,7 +251,7 @@ struct EncryptionInfo: Equatable {
         case .unreadable: return unreadableBadgeImage
         case .none: return unencryptedBadgeImage
         case .zipCrypto, .partial: return weakBadgeImage
-        case .aes: return strongBadgeImage
+        case .aes, .aesWithNames: return strongBadgeImage
         }
     }
 }
@@ -346,18 +390,35 @@ private final class EncryptionPopoverController: NSViewController {
     }
 }
 
-/// Je soubor podle přípony ZIP archiv, jehož šifrování se zjišťuje?
-func isZipArchiveName(_ name: String) -> Bool {
+/// Přípony archivů, u kterých se ve výpisu zjišťuje šifrování (odznak „C“);
+/// .gz zahrnuje i .tar.gz.
+private let probedArchiveExtensions: Set<String> = ["zip", "jar", "7z", "rar", "tar", "tgz", "gz"]
+
+/// Je soubor podle přípony archiv, jehož šifrování se zjišťuje? Další díly
+/// vícedílného RARu (`.part2.rar` …) se vynechají: knihovna z kteréhokoli dílu
+/// čte celou sadu, stačí tedy zjistit první díl.
+func isProbedArchiveName(_ name: String) -> Bool {
+    let (base, ext) = splitExtension(name)
+    guard probedArchiveExtensions.contains(ext.lowercased()) else { return false }
+    if ext.lowercased() == "rar", let part = base.lowercased().range(of: ".part", options: .backwards),
+       let number = Int(base[part.upperBound...]) {
+        return number <= 1
+    }
+    return true
+}
+
+/// Je soubor podle přípony ZIP (rozbalení nástrojem macOS při problému)?
+func isZipFileName(_ name: String) -> Bool {
     ["zip", "jar"].contains(splitExtension(name).ext.lowercased())
 }
 
-/// Cache šifrování souborů .zip na lokálním disku (sdílená oběma panely).
+/// Cache šifrování souborů archivů na lokálním disku (sdílená oběma panely).
 /// Záznam platí, dokud se nezmění velikost ani čas změny souboru; ukládají se
 /// i archivy bez hesla a nečitelné archivy (s popisem problému), aby se při
 /// obnovení výpisu nečetly znovu.
 /// Používá se z vláken na pozadí, přístup chrání zámek.
-final class ZipEncryptionCache {
-    static let shared = ZipEncryptionCache()
+final class ArchiveEncryptionCache {
+    static let shared = ArchiveEncryptionCache()
 
     /// Záznam cache: identita souboru (velikost + čas) a výsledek.
     private struct Entry {
@@ -374,15 +435,16 @@ final class ZipEncryptionCache {
     /// Zjistí šifrování archivů v lokálním adresáři (volat na pozadí – čte soubory).
     /// Na síťovém svazku se nezjišťuje nic (čtení mnoha archivů by bylo pomalé).
     /// - Parameters:
-    ///   - items: soubory .zip z výpisu
+    ///   - items: soubory archivů z výpisu
     ///   - directory: lokální cesta adresáře
+    ///   - state: zrušení (panel přešel jinam – zbylé archivy se nezjišťují)
     /// - Returns: šifrování podle jména (i archivů bez hesla a nečitelných archivů)
-    func lookup(_ items: [Item], in directory: String) -> [String: EncryptionInfo] {
+    func lookup(_ items: [Item], in directory: String, state: ProgressState) -> [String: EncryptionInfo] {
         let volumeIsLocal = (try? URL(fileURLWithPath: directory).resourceValues(forKeys: [.volumeIsLocalKey]))?
             .volumeIsLocal ?? false
         guard volumeIsLocal else { return [:] }
         var results: [String: EncryptionInfo] = [:]
-        for item in items {
+        for item in items where !state.isCancelled {
             results[item.name] = info(path: joinPath(directory, item.name), size: item.size, mtime: item.mtime)
         }
         return results
@@ -398,9 +460,10 @@ final class ZipEncryptionCache {
         }
         // Archiv, který nejde přečíst, dostane odznak „!“ s popisem problému od jádra.
         let info: EncryptionInfo
-        switch probeZipEncryption(path: path) {
-        case .success(let probe): info = EncryptionInfo(archive: probe.summary, plainExamples: probe.plainExamples)
-        case .failure(let error): info = EncryptionInfo(problem: error.localizedDescription)
+        let probe = probeArchiveEncryption(path: path)
+        switch probe.result {
+        case .success(let result): info = EncryptionInfo(archive: result.summary, plainExamples: result.plainExamples)
+        case .failure(let error): info = EncryptionInfo(problem: error.localizedDescription, archiveKind: probe.kind)
         }
         lock.lock()
         defer { lock.unlock() }

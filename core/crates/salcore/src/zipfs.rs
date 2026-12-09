@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use zip::read::{ZipArchive, ZipFile};
 use zip::result::{ZipError, ZipResult};
 
-use crate::archive::{self, canonical_entry_name};
+use crate::archive::{self, canonical_entry_name, EncryptionProbe};
 use crate::error::{SalError, SalResult};
 use crate::vfs::{civil_to_unix, ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
 
@@ -118,63 +118,13 @@ fn entry_encryption<R: Read>(file: &ZipFile<'_, R>) -> ItemEncryption {
     }
 }
 
-/// Souhrn šifrování souborů ZIP archivu (podklad pro odznak v panelu).
-/// Počítají se jen soubory, adresáře šifrované nebývají. Rozložení odpovídá
-/// SalZipEncryption v microcommander.h (FFI ho předává beze změny).
-#[repr(C)]
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct EncryptionSummary {
-    /// Nešifrované neprázdné soubory (bez symbolických odkazů). Prázdné se
-    /// nepočítají: nemají co chránit a některé programy je nešifrují ani
-    /// v zaheslovaném archivu.
-    pub plain: u32,
-    pub zipcrypto: u32,
-    pub aes128: u32,
-    pub aes192: u32,
-    pub aes256: u32,
-    /// Nešifrované symbolické odkazy. Do `plain` se nepočítají: položka odkazu
-    /// obsahuje jen cestu k cíli, ne data, a programy (např. libarchive) je
-    /// nešifrují ani v zaheslovaném archivu – archiv by byl zbytečně „částečně šifrovaný“.
-    pub symlinks: u32,
-}
-
-impl EncryptionSummary {
-    /// Započte jeden soubor archivu (položku, která není adresářem).
-    /// - Returns: true, pokud se soubor započetl jako nešifrovaný (`plain`)
-    fn add<R: Read>(&mut self, file: &ZipFile<'_, R>) -> bool {
-        match entry_encryption(file) {
-            ItemEncryption::None if file.is_symlink() => self.symlinks += 1,
-            ItemEncryption::None if file.size() > 0 => {
-                self.plain += 1;
-                return true;
-            }
-            ItemEncryption::None => {}
-            ItemEncryption::ZipCrypto => self.zipcrypto += 1,
-            ItemEncryption::Aes128 => self.aes128 += 1,
-            ItemEncryption::Aes192 => self.aes192 += 1,
-            ItemEncryption::Aes256 => self.aes256 += 1,
-        }
-        false
-    }
-}
-
-/// Nejvyšší počet příkladů nešifrovaných souborů ve výsledku zjištění.
-const PLAIN_EXAMPLES_LIMIT: usize = 5;
-
-/// Výsledek zjištění šifrování archivu: souhrn podle metod a příklady
-/// nešifrovaných neprázdných souborů (nejvýš `PLAIN_EXAMPLES_LIMIT`, v pořadí archivu).
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct EncryptionProbe {
-    pub summary: EncryptionSummary,
-    pub plain_examples: Vec<String>,
-}
-
 /// Zjistí šifrování souborů ZIP archivu bez jeho otevření jako VFS
-/// (pro odznak u souboru .zip ve výpisu lokálního adresáře).
+/// (pro odznak u souboru .zip ve výpisu lokálního adresáře, viz
+/// `archive::probe_encryption`).
 ///
 /// Čte jen centrální adresář a lokální hlavičky položek, obsah souborů ne.
 /// Archiv, který nejde přečíst, vrací chybu s popisem problému.
-pub fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
+pub(crate) fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
     probe_entries(archive_path).map_err(|err| describe_zip_error(archive_path, err))
 }
 
@@ -187,12 +137,7 @@ fn probe_entries(archive_path: &Path) -> ZipResult<EncryptionProbe> {
         if file.is_dir() {
             continue;
         }
-        // Započtený nešifrovaný soubor je i příkladem pro vysvětlení u částečně
-        // šifrovaného archivu (prvních PLAIN_EXAMPLES_LIMIT).
-        let counted_plain = probe.summary.add(&file);
-        if counted_plain && probe.plain_examples.len() < PLAIN_EXAMPLES_LIMIT {
-            probe.plain_examples.push(canonical_entry_name(file.name()));
-        }
+        probe.add(file.name(), entry_encryption(&file), file.size(), file.is_symlink());
     }
     Ok(probe)
 }
@@ -595,7 +540,8 @@ mod tests {
 
         let probe = probe_encryption(&zip_path).unwrap();
         // Nešifrovaný symbolický odkaz se počítá zvlášť, ne mezi nešifrované soubory.
-        assert_eq!(probe.summary, EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes192: 0, aes256: 1, symlinks: 1 });
+        let expected = crate::archive::EncryptionSummary { plain: 1, zipcrypto: 1, aes128: 1, aes256: 1, symlinks: 1, ..Default::default() };
+        assert_eq!(probe.summary, expected);
         assert_eq!(probe.plain_examples, vec!["plain.txt".to_string()]);
         fs::remove_dir_all(&base).unwrap();
     }

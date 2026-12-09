@@ -86,17 +86,19 @@ typedef struct {
     uint32_t flags;
 } SalItem;
 
-/* Souhrn šifrování souborů ZIP archivu (sal_zip_probe_encryption): počty
+/* Souhrn šifrování souborů archivu (sal_archive_probe_encryption): počty
  * souborů podle metody; plain = nešifrované neprázdné soubory bez odkazů.
- * Odpovídá EncryptionSummary v zipfs.rs. */
+ * Odpovídá EncryptionSummary v archive.rs. */
 typedef struct {
     uint32_t plain;
-    uint32_t zipcrypto;
+    uint32_t zipcrypto; /* slabé šifrování: ZipCrypto, stará šifra RAR 1.5/2.0 */
     uint32_t aes128;
     uint32_t aes192;
     uint32_t aes256;
-    uint32_t symlinks; /* nešifrované symbolické odkazy (nepočítají se do plain) */
-} SalZipEncryption;
+    uint32_t symlinks;         /* nešifrované symbolické odkazy (nepočítají se do plain) */
+    uint32_t names_encryption; /* šifrované hlavičky 7z/RAR: kód SAL_ENC_*, 0 = jména vidět */
+    uint32_t kind;             /* druh archivu SAL_VFS_* */
+} SalArchiveEncryption;
 
 /* Hlášení průběhu operace; návrat 0 zruší operaci, nenulová pokračuje. Může být NULL. */
 typedef struct {
@@ -229,16 +231,16 @@ int32_t sal_find_ex(SalVfs *vfs, const char *root, const char *mask, uint32_t fl
  * (TAR i TAR.GZ), SAL_VFS_7Z, SAL_VFS_RAR, SAL_VFS_GZ (gzip bez TAR uvnitř). */
 int32_t sal_probe_archive(const char *path);
 
-/* Šifrování souborů ZIP archivu na lokálním disku bez jeho otevření
- * (čte jen centrální adresář a hlavičky položek). Vrací SAL_OK a vyplní
+/* Šifrování souborů archivu (ZIP, 7z, RAR; TAR a gzip šifrování nemají)
+ * na lokálním disku bez jeho otevření (čte jen hlavičky). Vrací SAL_OK a vyplní
  * `out`, u poškozeného či nečitelného archivu záporný kód chyby. Do
  * `plain_names` (může být NULL) zapíše několik prvních cest nešifrovaných
- * souborů jako příklad (limit PLAIN_EXAMPLES_LIMIT v zipfs.rs),
+ * souborů jako příklad (limit PLAIN_EXAMPLES_LIMIT v archive.rs),
  * oddělené '\n' (UTF-8, NUL na konci, dlouhý seznam se zkrátí). Při chybě
  * zapíše do `err` srozumitelný popis problému (poškozený archiv apod.). */
-int32_t sal_zip_probe_encryption(const char *path, SalZipEncryption *out,
-                                 char *plain_names, size_t plain_names_len,
-                                 char *err, size_t err_len);
+int32_t sal_archive_probe_encryption(const char *path, SalArchiveEncryption *out,
+                                     char *plain_names, size_t plain_names_len,
+                                     char *err, size_t err_len);
 
 /* Vytvoření ZIP archivu z vybraných položek libovolného VFS, volitelně se
  * šifrováním (SAL_ZIP_ENC_*); password se u NONE ignoruje. */

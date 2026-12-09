@@ -48,6 +48,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Archiv 7z nejde vytvořit ({}).", "Cannot create the 7z archive ({})."),
     ("Soubor se během balení zkrátil – archiv by byl poškozený.", "The file got shorter while packing – the archive would be damaged."),
     ("Soubor gzip nejde přečíst ({}).", "Cannot read the gzip file ({})."),
+    ("Soubor není platný archiv {} – je poškozený nebo neúplný.", "The file is not a valid {} archive – it is damaged or incomplete."),
     // Archivy 7z a RAR (sevenzfs.rs, rarfs.rs, pump.rs)
     ("Archiv 7z nejde přečíst ({}).", "Cannot read the 7z archive ({})."),
     ("Archiv nejde přečíst (dekodér skončil).", "Cannot read the archive (the decoder stopped)."),

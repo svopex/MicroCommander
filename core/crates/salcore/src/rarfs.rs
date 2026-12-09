@@ -23,7 +23,7 @@ use std::sync::Mutex;
 
 use rar_rs::{ArchiveReader, EntryId, ExtractOptions, OpenOptions, RarError};
 
-use crate::archive::{self, canonical_entry_name, PasswordSlot};
+use crate::archive::{self, canonical_entry_name, EncryptionProbe, PasswordSlot};
 use crate::error::{SalError, SalResult};
 use crate::pump::{self, ChannelReader, ChannelWriter, Chunk, DecoderWorker, WorkerContext, WORKER_IDLE_TIMEOUT};
 use crate::vfs::{ItemEncryption, Vfs, VfsItem, VfsItemKind, VfsKind, VfsReadStream, VfsWriteStream};
@@ -174,6 +174,55 @@ fn entry_is_dir(family: rar_rs::detect::ArchiveFamily, entry: &rar_rs::ArchiveEn
     }
 }
 
+/// Je soubor RAR5 (ne RAR 1.5–4.x)? Rozhoduje podpis na začátku souboru.
+fn is_rar5(archive_path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(8);
+    let _ = std::fs::File::open(archive_path).and_then(|file| file.take(8).read_to_end(&mut head));
+    head.starts_with(rar_rs::detect::RAR5_SIGNATURE)
+}
+
+/// Je položka symbolický odkaz (přesměrování RAR5, nebo typ v `st_mode`
+/// u RAR 1.5–4.x z Unixu)?
+fn entry_is_symlink(family: rar_rs::detect::ArchiveFamily, entry: &rar_rs::ArchiveEntry) -> bool {
+    matches!(entry.redirect(), Some((REDIRECT_UNIX_SYMLINK | REDIRECT_WINDOWS_SYMLINK | REDIRECT_JUNCTION, _)))
+        || rar4_unix_type(family, entry) == Some(UNIX_TYPE_SYMLINK)
+}
+
+/// Šifrování dat položky (adresář šifrovaný není).
+fn data_encryption(family: rar_rs::detect::ArchiveFamily, entry: &rar_rs::ArchiveEntry, is_dir: bool) -> ItemEncryption {
+    if !is_dir && entry.is_encrypted() {
+        entry_encryption(family, entry.version())
+    } else {
+        ItemEncryption::None
+    }
+}
+
+/// Zjistí šifrování RAR archivu z hlaviček (pro odznak v panelu). Šifrované
+/// hlavičky bez hesla nejdou přečíst – souhrn pak nese jen jejich metodu
+/// (RAR5 AES-256, RAR 3/4 AES-128).
+pub(crate) fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe> {
+    let mut probe = EncryptionProbe::default();
+    let reader = match open_reader(archive_path, None) {
+        Ok(reader) => reader,
+        Err(RarError::Encrypted(_)) => {
+            let method = if is_rar5(archive_path) { ItemEncryption::Aes256 } else { ItemEncryption::Aes128 };
+            probe.summary.names_encryption = method as u32;
+            return Ok(probe);
+        }
+        Err(error) => return Err(map_error(error, false)),
+    };
+    let family = reader.family();
+    for entry in reader.entries() {
+        let entry = entry.metadata();
+        if entry_is_dir(family, entry) {
+            continue;
+        }
+        probe.add(entry.name(), data_encryption(family, entry, false), entry.size(), entry_is_symlink(family, entry));
+    }
+    Ok(probe)
+}
+
 /// VFS nad RAR archivem na disku.
 pub struct RarFs {
     archive_path: PathBuf,
@@ -210,11 +259,7 @@ impl RarFs {
                 continue;
             }
             let is_dir = entry_is_dir(family, entry);
-            let encryption = if !is_dir && entry.is_encrypted() {
-                entry_encryption(family, entry.version())
-            } else {
-                ItemEncryption::None
-            };
+            let encryption = data_encryption(family, entry, is_dir);
             any_encrypted |= encryption.is_encrypted();
             let mut index_entry = RarIndexEntry {
                 order,
@@ -456,6 +501,24 @@ mod tests {
         let vfs = RarFs::open(&path, Some("heslo123")).unwrap();
         assert!(vfs.has_encrypted());
         assert_eq!(read_all(&vfs, "/pod/c.bin").unwrap().len(), 700_000);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn test_probe_encryption() {
+        let (base, path) = create_rar("probe", WriterOptions::new().password("heslo123"));
+        let probe = archive::probe_encryption(&path).1.unwrap();
+        assert_eq!((probe.summary.aes256, probe.summary.plain, probe.summary.kind), (3, 0, VfsKind::Rar.as_i32() as u32));
+        fs::remove_dir_all(&base).unwrap();
+        // Šifrované hlavičky RAR5: jen metoda hlaviček.
+        let (base, path) = create_rar("probe-hp", WriterOptions::new().password("heslo123").encrypt_headers(true));
+        assert_eq!(archive::probe_encryption(&path).1.unwrap().summary.names_encryption, ItemEncryption::Aes256 as u32);
+        fs::remove_dir_all(&base).unwrap();
+        // Bez hesla: nešifrované soubory jako příklady.
+        let (base, path) = create_rar("probe-plain", WriterOptions::new());
+        let probe = archive::probe_encryption(&path).1.unwrap();
+        assert_eq!(probe.summary.plain, 3);
+        assert_eq!(probe.plain_examples, vec!["a.txt", "pod/b.txt", "pod/c.bin"]);
         fs::remove_dir_all(&base).unwrap();
     }
 
