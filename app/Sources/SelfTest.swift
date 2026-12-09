@@ -1643,8 +1643,11 @@ final class UIKeyCheck {
             // (nově přidané pole by jinak z Tabu tiše vypadlo).
             let reachable = Set(forward.map(ObjectIdentifier.init))
             func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+            // Obal seznamu (NSScrollView, výřez, posuvníky) se nepočítá – novější
+            // macOS u něj hlásí canBecomeKeyView, ale Tab správně vede na tabulku uvnitř.
             let missing = descendants(dialog.window!.contentView!).filter {
-                $0.canBecomeKeyView && !reachable.contains(ObjectIdentifier($0))
+                !($0 is NSScrollView || $0 is NSClipView || $0 is NSScroller)
+                    && $0.canBecomeKeyView && !reachable.contains(ObjectIdentifier($0))
             }
             self.check(missing.isEmpty && forward.contains { ($0 as? NSButton)?.title == tr("Připojit") },
                        "\(name): Tab vede na všechny prvky (\(forward.count), chybí: \(missing.map { type(of: $0) }))")
