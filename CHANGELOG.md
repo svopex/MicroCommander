@@ -1,5 +1,10 @@
 # Historie změn
 
+## 0.10.0 – 2026-12-10
+
+- Nabídka disků: vlastní adresář na svazku s odkazem v domovském adresáři (např. /Volumes/DataDisk/Zaloha při odkazu ~/DataDisk) se ukládá, zobrazuje a otevírá přes odkaz (~/DataDisk/Zaloha), takže „..“ vede do domovského adresáře; platí i pro dříve přidané adresáře.
+- Upravit nabídku disků: tlačítko Upravit… a dvojklik na řádek – u vlastního adresáře změna názvu i cesty (s Procházet…, pořadí, skrytí a zkratka zůstanou), u FTP/SFTP serveru a sdílené složky otevře jejich dialog s předvybranou položkou.
+
 ## 0.9.1 – 2026-12-09
 
 - Oprava: Zabalit (⌥F5) skončilo chybou „Soubor nebo adresář nebyl nalezen“ u adresáře s nefunkčním symbolickým odkazem. Symbolické odkazy se teď do ZIP, 7z i TAR balí jako odkazy (stejně jako při kopírování), takže balení nezastaví ani nefunkční odkaz, ani odkaz na nadřazený adresář; odkazy v ZIP a 7z se při rozbalení či kopírování z archivu obnoví jako odkazy.

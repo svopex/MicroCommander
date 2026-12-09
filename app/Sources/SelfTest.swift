@@ -1539,7 +1539,7 @@ final class UIKeyCheck {
                    && KeyCode.commandDigit(event(KeyCode.digits[0], Int(("1" as UnicodeScalar).value), [.command, .shift])) == nil,
                    "zkratka místa: ⌥1 ani ⌘⇧1 nejsou zkratka místa")
         // Pořadí míst: uložené klíče první, nová místa na konec, neexistující se přeskočí.
-        let natural = ["a", "b", "c"].map { Place(key: $0, kind: .folder, title: $0, detail: "/" + $0, icon: nil) }
+        let natural = ["a", "b", "c"].map { Place(key: $0, kind: .folder(path: "/" + $0), title: $0, detail: "/" + $0, icon: nil) }
         let ordered = PlaceStore.ordered(natural, saved: ["c", "x", "a"]).map(\.key)
         self.check(ordered == ["c", "a", "b"], "nabídka disků: uložené pořadí, nové místo na konec (\(ordered))")
         // Odkazy na svazky: jen symbolické odkazy první úrovně, cíl rozbalený,
@@ -1555,6 +1555,20 @@ final class UIKeyCheck {
         let aliases = PlaceStore.volumeAliases(in: aliasDir)
         let resolvedTarget = URL(fileURLWithPath: aliasTarget).resolvingSymlinksInPath().path
         self.check(aliases == [resolvedTarget: firstLink], "nabídka disků: odkaz na svazek (\(aliases))")
+        // Vlastní adresář na svazku přes odkaz: jen celé komponenty cesty, nejdelší
+        // cíl vyhrává, cíle mimo /Volumes (např. „/“) se ignorují.
+        let volumeLinks = ["/Volumes/Data": "/Users/u/Data", "/Volumes/Data/Zaloha": "/Users/u/Zaloha", "/": "/Users/u/root"]
+        let aliasCases: [(String, String)] = [
+            ("/Volumes/Data/Texty/Byt", "/Users/u/Data/Texty/Byt"),
+            ("/Volumes/Data", "/Users/u/Data"),
+            ("/Volumes/Data/Zaloha/Klicenka", "/Users/u/Zaloha/Klicenka"),
+            ("/Volumes/DataX/a", "/Volumes/DataX/a"),
+            ("/Users/u/Data/a", "/Users/u/Data/a"),
+        ]
+        for (path, expected) in aliasCases {
+            let aliased = PlaceStore.aliasedPath(path, aliases: volumeLinks)
+            self.check(aliased == expected, "nabídka disků: adresář přes odkaz \(path) → \(aliased)")
+        }
         try? fileManager.removeItem(atPath: aliasDir)
         // Výchozí pořadí (jen pokud uživatel ještě nic neuložil): Domů první.
         if UserDefaults.standard.object(forKey: "placesOrder") == nil {

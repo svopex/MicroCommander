@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.9.1**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.10.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 
@@ -67,8 +67,8 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - **Vestavěný terminál** (SwiftTerm): řádek s login shellem pod panely, na celé okno,
   záložky; shell jde za aktivním panelem a `cd` v shellu přesune panel.
 - **Nabídka disků:** disky, vlastní adresáře, uložené FTP/SFTP servery a sdílené složky ve volném
-  pořadí, skrývání, zkratky ⌘0–⌘9; dialog Upravit nabídku disků. Svazek s odkazem v domovském
-  adresáři (`~/DataDisk` → `/Volumes/DataDisk`) se otevře přes odkaz, `..` pak vede do `~`.
+  pořadí, skrývání, zkratky ⌘0–⌘9; dialog Upravit nabídku disků (i úprava položek). Svazek s odkazem
+  v `~` (`~/DataDisk` → `/Volumes/DataDisk`) i adresář na něm se otevře přes odkaz, `..` pak vede do `~`.
 - **FTP/SFTP servery:** seznam uložených serverů, hesla v Klíčence (služba
   „MicroCommander FTP/SFTP“), každý panel může být připojený k jinému serveru.
 - **Síť Windows (⇧F11):** uložené sdílené složky (`\\POČÍTAČ\složka`, uživatel nebo

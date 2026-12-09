@@ -12,7 +12,9 @@ import AppKit
 struct Place {
     enum Kind {
         case drive
-        case folder
+        /// Vlastní adresář; path = uložená cesta (klíč místa), detail může být
+        /// táž cesta zobrazená přes odkaz v domovském adresáři.
+        case folder(path: String)
         case server(ServerProfile)
         /// Sdílená složka sítě Windows; mountPath = přípojný bod, je-li připojená.
         case network(NetworkShare, mountPath: String?)
@@ -39,8 +41,21 @@ struct Place {
 
     /// Je položka vlastní adresář?
     var isFolder: Bool {
-        if case .folder = kind { return true }
-        return false
+        folderPath != nil
+    }
+
+    /// Uložená cesta vlastního adresáře (podle ní se adresář najde v úložišti);
+    /// nil u ostatních položek.
+    var folderPath: String? {
+        if case .folder(let path) = kind { return path }
+        return nil
+    }
+
+    /// Jde položku upravit (vlastní adresář, server, sdílená složka)? Disk ne –
+    /// jeho název i cestu určuje systém.
+    var isEditable: Bool {
+        if case .drive = kind { return false }
+        return true
     }
 
     // Klíče míst (jediné místo, kde se skládají prefixy).
@@ -171,15 +186,19 @@ enum PlaceStore {
                 continue
             }
             result.append(Place(key: Place.key(drive: url.path), kind: .drive, title: values?.volumeName ?? url.lastPathComponent,
-                                detail: aliases[url.path] ?? url.path, icon: icon(url.path)))
+                                detail: aliasedPath(url.path, aliases: aliases), icon: icon(url.path)))
         }
         // Vlastní adresáře (i neexistující – ikona obecné složky jako v panelu).
+        // Adresář na svazku s odkazem v domovském adresáři (uložený dřív jako
+        // /Volumes/DataDisk/…) se zobrazí a otevře přes odkaz (~/DataDisk/…),
+        // klíč zůstává podle uložené cesty.
         let folderIcon = NSWorkspace.shared.icon(for: .folder)
         folderIcon.size = NSSize(width: 16, height: 16)
         for folder in customFolders() {
             let exists = FileManager.default.fileExists(atPath: folder.path)
-            result.append(Place(key: Place.key(folder: folder.path), kind: .folder, title: folder.title, detail: folder.path,
-                                icon: exists ? icon(folder.path) : folderIcon))
+            let shown = exists && folder.path.hasPrefix(volumesPrefix) ? aliasedPath(folder.path, aliases: aliases) : folder.path
+            result.append(Place(key: Place.key(folder: folder.path), kind: .folder(path: folder.path), title: folder.title,
+                                detail: shown, icon: exists ? icon(folder.path) : folderIcon))
         }
         let serverIcon = NSImage(systemSymbolName: "server.rack", accessibilityDescription: nil)
         for server in ServerStore.load() {
@@ -214,6 +233,47 @@ enum PlaceStore {
             }
         }
         return result
+    }
+
+    /// Adresář přípojných bodů svazků.
+    private static let volumesPrefix = "/Volumes/"
+
+    /// Cesta na svazku přepsaná přes symbolický odkaz z domovského adresáře:
+    /// /Volumes/DataDisk/Zaloha při odkazu ~/DataDisk → /Volumes/DataDisk dá
+    /// ~/DataDisk/Zaloha, takže „..“ v panelu vede do domovského adresáře.
+    /// Berou se jen odkazy na adresáře v /Volumes (odkaz na „/“ nebo na
+    /// systémový adresář by přepsal cokoli); při více vyhovujících vyhrává
+    /// nejdelší cíl.
+    /// - Parameters:
+    ///   - path: absolutní cesta
+    ///   - aliases: odkazy podle cíle (volumeAliases(in:))
+    /// - Returns: cesta přes odkaz, nebo beze změny
+    static func aliasedPath(_ path: String, aliases: [String: String]) -> String {
+        guard path.hasPrefix(volumesPrefix) else { return path }
+        var best: (target: String, link: String)?
+        for (target, link) in aliases where target.hasPrefix(volumesPrefix) {
+            // Cíl musí být celá cesta nebo její nadřazený adresář (ne jen začátek jména).
+            guard path == target || path.hasPrefix(target + "/") else { continue }
+            if target.count > best?.target.count ?? 0 {
+                best = (target, link)
+            }
+        }
+        guard let best else { return path }
+        return best.link + path.dropFirst(best.target.count)
+    }
+
+    /// Cesta zadaná nebo vybraná uživatelem v podobě pro uložení: rozbalí „~“,
+    /// odstraní koncové lomítko a „..“ a přepíše ji přes odkaz v domovském
+    /// adresáři (aliasedPath). Nepoužívá normalizePath z panelu – ta „~“
+    /// nerozbaluje a z prázdné cesty udělá „/“.
+    /// - Parameters:
+    ///   - path: cesta od uživatele
+    ///   - aliases: odkazy domovského adresáře (nil = zjistí se teprve pro cestu v /Volumes)
+    static func normalizedFolderPath(_ path: String, aliases: [String: String]? = nil) -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespaces)
+        let standardized = ((trimmed as NSString).expandingTildeInPath as NSString).standardizingPath
+        guard standardized.hasPrefix(volumesPrefix) else { return standardized }
+        return aliasedPath(standardized, aliases: aliases ?? volumeAliases(in: NSHomeDirectory()))
     }
 
     // MARK: Pořadí
@@ -303,13 +363,21 @@ enum PlaceStore {
     }
 
     /// Přidá adresáře (už přidané se přeskočí); název = jméno adresáře.
-    static func addFolders(_ paths: [String]) {
+    /// Cesty se ukládají přes odkaz v domovském adresáři (normalizedFolderPath) –
+    /// výběr adresáře v systému vrací cestu přes /Volumes i po průchodu odkazem.
+    /// - Returns: uložené cesty přidaných (i dříve přidaných) adresářů v pořadí vstupu
+    @discardableResult
+    static func addFolders(_ paths: [String]) -> [String] {
         var folders = customFolders()
-        for path in paths where !folders.contains(where: { $0.path == path }) {
+        // Domovský adresář se projde jednou pro všechny vybrané cesty.
+        let aliases = volumeAliases(in: NSHomeDirectory())
+        let normalized = paths.map { normalizedFolderPath($0, aliases: aliases) }
+        for path in normalized where !folders.contains(where: { $0.path == path }) {
             let name = (path as NSString).lastPathComponent
             folders.append(CustomFolder(path: path, title: name.isEmpty ? path : name))
         }
         saveFolders(folders)
+        return normalized
     }
 
     /// Odebere vlastní adresář (i jeho příznak skrytí a zkratku ⌘0–⌘9, aby
@@ -327,11 +395,44 @@ enum PlaceStore {
 
     /// Přejmenuje vlastní adresář; prázdný název = jméno adresáře.
     static func renameFolder(path: String, title: String) {
+        updateFolder(path: path, newPath: path, title: title)
+    }
+
+    /// Změní cestu a název vlastního adresáře. Při změně cesty se na novou cestu
+    /// přenese i pořadí, skrytí a zkratka místa (klíč místa obsahuje cestu).
+    /// - Parameters:
+    ///   - path: dosavadní uložená cesta
+    ///   - newPath: nová cesta (už normalizovaná – normalizedFolderPath)
+    ///   - title: nový název; prázdný = jméno adresáře
+    ///   Že novou cestu nemá jiný adresář, kontroluje volající (dialog úprav).
+    static func updateFolder(path: String, newPath: String, title: String) {
         var folders = customFolders()
         guard let index = folders.firstIndex(where: { $0.path == path }) else { return }
         let trimmed = title.trimmingCharacters(in: .whitespaces)
-        folders[index].title = trimmed.isEmpty ? (path as NSString).lastPathComponent : trimmed
+        folders[index].path = newPath
+        folders[index].title = trimmed.isEmpty ? (newPath as NSString).lastPathComponent : trimmed
+        if newPath != path {
+            renameKey(Place.key(folder: path), to: Place.key(folder: newPath))
+        }
         saveFolders(folders)
+    }
+
+    /// Přejmenuje klíč místa v uloženém pořadí, skrytí a zkratkách (bez oznámení –
+    /// oznámí ho následné uložení adresářů).
+    private static func renameKey(_ oldKey: String, to newKey: String) {
+        let defaults = UserDefaults.standard
+        if let order = defaults.stringArray(forKey: orderKey) {
+            defaults.set(order.map { $0 == oldKey ? newKey : $0 }, forKey: orderKey)
+        }
+        var hidden = hiddenKeys
+        if hidden.remove(oldKey) != nil {
+            hidden.insert(newKey)
+            defaults.set(hidden.sorted(), forKey: hiddenKey)
+        }
+        if let digit = shortcuts[oldKey] {
+            // setShortcut číslici starému klíči odebere a nic neoznamuje.
+            setShortcut(newKey, digit: digit)
+        }
     }
 
     // MARK: Soubor nastavení
@@ -363,10 +464,15 @@ enum PlaceStore {
 }
 
 /// Dialog „Upravit nabídku disků“: všechna místa v pořadí nabídky, zaškrtnutí =
-/// zobrazit, přidání/odebrání a přejmenování vlastních adresářů, posun nahoru/dolů.
+/// zobrazit, přidání/odebrání a úprava vlastních adresářů (název, cesta), úprava
+/// serverů a sdílených složek v jejich dialozích, posun nahoru/dolů.
 /// Změny se ukládají hned.
 final class PlacesWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    /// Hlavní okno – otevírá dialog serverů a sdílených složek (nil = jen snímek
+    /// dialogu v self-testu, úprava serverů a složek pak nejde).
+    private weak var mainController: MainWindowController?
     private let tableView = NSTableView()
+    private let editButton = NSButton(title: tr("Upravit…"), target: nil, action: nil)
     private let removeButton = NSButton(title: tr("Odebrat"), target: nil, action: nil)
     private let upButton = NSButton()
     private let downButton = NSButton()
@@ -384,10 +490,12 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
 
     /// Zobrazí dialog jako sheet nad hlavním oknem.
     static func show(parent: MainWindowController) {
-        parent.presentSheet(PlacesWindowController())
+        parent.presentSheet(PlacesWindowController(owner: parent))
     }
 
-    init() {
+    /// - Parameter owner: hlavní okno, nad kterým dialog běží
+    init(owner: MainWindowController? = nil) {
+        self.mainController = owner
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 440),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = tr("Upravit nabídku disků")
@@ -425,6 +533,10 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
         tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         tableView.dataSource = self
         tableView.delegate = self
+        // Dvojklik na řádek otevře úpravu položky (název vlastního adresáře se
+        // dvojklikem přepisuje přímo v tabulce).
+        tableView.target = self
+        tableView.doubleAction = #selector(rowDoubleClicked(_:))
         // Přetahování řádků myší mění pořadí (vkládání mezi řádky).
         tableView.registerForDraggedTypes([PlacesWindowController.rowType])
         tableView.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -435,6 +547,8 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
         scroll.borderType = .bezelBorder
 
         let addButton = NSButton(title: tr("Přidat adresář…"), target: self, action: #selector(addClicked(_:)))
+        editButton.target = self
+        editButton.action = #selector(editClicked(_:))
         removeButton.target = self
         removeButton.action = #selector(removeClicked(_:))
         let arrows: [(NSButton, String, Selector, String)] = [
@@ -447,7 +561,7 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
             button.action = action
             button.toolTip = tip
         }
-        for button in [addButton, removeButton, upButton, downButton] {
+        for button in [addButton, editButton, removeButton, upButton, downButton] {
             button.bezelStyle = .rounded
         }
         let closeButton = NSButton(title: tr("Zavřít"), target: self, action: #selector(closeClicked(_:)))
@@ -455,14 +569,15 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
         closeButton.keyEquivalent = "\u{1b}"
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [addButton, removeButton, upButton, downButton, spacer, closeButton])
+        let buttons = NSStackView(views: [addButton, editButton, removeButton, upButton, downButton, spacer, closeButton])
         buttons.spacing = 8
         noteLabel.font = NSFont.systemFont(ofSize: 11)
         noteLabel.textColor = .secondaryLabelColor
         noteLabel.stringValue = tr("Odškrtnutá místa se v nabídce disků (⌥F1/⌥F2) a na liště disků nezobrazí. "
             + "Pořadí změníte přetažením myší nebo šipkami. Zkratka ⌘0–⌘9 otevře místo v aktivním panelu. "
-            + "Název vlastního adresáře změníte dvojklikem. Servery se přidávají a odebírají ve správě FTP/SFTP serverů (F11), "
-            + "sdílené složky v dialogu Síť (⇧F11).")
+            + "Adresář, server nebo sdílenou složku upravíte tlačítkem Upravit… nebo dvojklikem. "
+            + "Adresář na disku s odkazem v domovském adresáři (~/DataDisk) se otevírá přes odkaz. "
+            + "Servery se přidávají a odebírají ve správě FTP/SFTP serverů (F11), sdílené složky v dialogu Síť (⇧F11).")
 
         let content = NSView()
         for view in [scroll, noteLabel, buttons] as [NSView] {
@@ -508,10 +623,11 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
         updateButtons()
     }
 
-    /// Odebrat jde jen vlastní adresář; posun podle pozice.
+    /// Odebrat jde jen vlastní adresář, upravit vše kromě disků; posun podle pozice.
     private func updateButtons() {
         let row = tableView.selectedRow
         let valid = row >= 0 && row < places.count
+        editButton.isEnabled = valid && places[row].isEditable
         removeButton.isEnabled = valid && places[row].isFolder
         upButton.isEnabled = valid && row > 0
         downButton.isEnabled = valid && row < places.count - 1
@@ -641,7 +757,7 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
     func controlTextDidEndEditing(_ obj: Notification) {
         // Bez změny názvu (Tab, ztráta fokusu) se nic neukládá.
         guard let field = obj.object as? NSTextField, field.tag < places.count,
-              let path = places[field.tag].path, field.stringValue != places[field.tag].title else { return }
+              let path = places[field.tag].folderPath, field.stringValue != places[field.tag].title else { return }
         PlaceStore.renameFolder(path: path, title: field.stringValue)
         reload(selecting: field.tag)
     }
@@ -678,18 +794,92 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
         panel.allowsMultipleSelection = true
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self else { return }
-            PlaceStore.addFolders(panel.urls.map(\.path))
+            let paths = PlaceStore.addFolders(panel.urls.map(\.path))
             // Výběr na první z přidaných adresářů.
-            let key = panel.urls.first.map { Place.key(folder: $0.path) }
-            self.reload(selectingKey: key)
+            self.reload(selectingKey: paths.first.map(Place.key(folder:)))
         }
     }
 
     @objc private func removeClicked(_ sender: Any?) {
         let row = tableView.selectedRow
-        guard row >= 0, row < places.count, places[row].isFolder, let path = places[row].path else { return }
+        guard row >= 0, row < places.count, let path = places[row].folderPath else { return }
         PlaceStore.removeFolder(path: path)
         reload(selecting: row)
+    }
+
+    /// Dvojklik na řádek: úprava položky. Na názvu vlastního adresáře ne – ten
+    /// se dvojklikem přepisuje přímo v tabulce.
+    @objc private func rowDoubleClicked(_ sender: Any?) {
+        let row = tableView.clickedRow
+        guard row >= 0, row < places.count else { return }
+        let column = tableView.clickedColumn
+        if places[row].isFolder, column >= 0, tableView.tableColumns[column].identifier == PlacesWindowController.titleColumn {
+            return
+        }
+        edit(row: row)
+    }
+
+    @objc private func editClicked(_ sender: Any?) {
+        edit(row: tableView.selectedRow)
+    }
+
+    /// Úprava položky: vlastní adresář ve vlastním dialogu nad tímto, server
+    /// a sdílená složka v dialogu F11 / ⇧F11 s předvybranou položkou (tento
+    /// dialog se zavře – ty dialogy samy připojují v hlavním okně). Disk nejde.
+    private func edit(row: Int) {
+        guard row >= 0, row < places.count else { return }
+        switch places[row].kind {
+        case .folder:
+            editFolder(places[row])
+        case .server(let server):
+            closeAndShow { ConnectWindowController.show(parent: $0, selecting: server.id) }
+        case .network(let share, _):
+            closeAndShow { NetworkWindowController.show(parent: $0, selecting: share.id) }
+        case .drive:
+            NSSound.beep()
+        }
+    }
+
+    /// Zavře tento dialog a otevře nad hlavním oknem jiný (sheet se zařadí
+    /// za zavírání tohoto).
+    private func closeAndShow(_ present: (MainWindowController) -> Void) {
+        guard let mainController else {
+            NSSound.beep()
+            return
+        }
+        closeClicked(nil)
+        present(mainController)
+    }
+
+    /// Dialog úpravy vlastního adresáře: název a cesta (s Procházet…). Cesta se
+    /// uloží přes odkaz v domovském adresáři; jiný adresář se stejnou cestou
+    /// dialog nezavře.
+    /// - Parameter place: vlastní adresář v tabulce (uložená a zobrazená cesta, název)
+    private func editFolder(_ place: Place) {
+        guard let path = place.folderPath else { return }
+        let pathView = FolderPathView(path: place.detail)
+        let dialog = PromptDialog(title: tr("Upravit adresář"), message: tr("Název v nabídce disků:"), value: place.title,
+                                  buttons: ["OK"], accessory: pathView)
+        // Normalizovaná cesta z poslední kontroly – po potvrzení se uloží.
+        var newPath = path
+        dialog.shouldFinish = { [weak self] _ in
+            newPath = PlaceStore.normalizedFolderPath(pathView.path)
+            // Prázdná (nebo relativní) cesta či cesta jiného vlastního adresáře: dialog zůstane.
+            // Porovnává se uložená i zobrazená cesta (starší adresář uložený přes /Volumes).
+            let taken = self?.places.contains { other in
+                guard let otherPath = other.folderPath, otherPath != path else { return false }
+                return otherPath == newPath || other.detail == newPath
+            } == true
+            if !newPath.hasPrefix("/") || taken {
+                NSSound.beep()
+                pathView.focusPath()
+                return false
+            }
+            return true
+        }
+        guard dialog.run(over: window) != nil else { return }
+        PlaceStore.updateFolder(path: path, newPath: newPath, title: dialog.text)
+        reload(selectingKey: Place.key(folder: newPath))
     }
 
     @objc private func upClicked(_ sender: Any?) {
@@ -711,5 +901,62 @@ final class PlacesWindowController: NSWindowController, NSTableViewDataSource, N
 
     @objc private func closeClicked(_ sender: Any?) {
         window?.sheetParent?.endSheet(window!)
+    }
+}
+
+/// Doplněk dialogu úpravy vlastního adresáře: popisek „Cesta:“, pole s cestou
+/// a tlačítko Procházet… (výběr adresáře v systémovém dialogu).
+private final class FolderPathView: NSView {
+    private let pathField = NSTextField()
+    private let browseButton = DialogButton(title: tr("Procházet…"), target: nil, action: nil)
+
+    /// Cesta v poli (čte se po potvrzení dialogu).
+    var path: String { pathField.stringValue }
+
+    /// - Parameter path: výchozí cesta (zobrazená cesta adresáře)
+    init(path: String) {
+        // Šířku určí dialog při umístění, rozhoduje jen výška.
+        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 52))
+        pathField.stringValue = path
+        pathField.makeSingleLineScrollable()
+        browseButton.target = self
+        browseButton.action = #selector(browseClicked(_:))
+        let label = NSTextField(labelWithString: tr("Cesta:"))
+        for view in [label, pathField, browseButton] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        browseButton.setContentHuggingPriority(.required, for: .horizontal)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: topAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pathField.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 6),
+            pathField.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pathField.heightAnchor.constraint(equalToConstant: 24),
+            browseButton.leadingAnchor.constraint(equalTo: pathField.trailingAnchor, constant: 8),
+            browseButton.trailingAnchor.constraint(equalTo: trailingAnchor),
+            browseButton.centerYAnchor.constraint(equalTo: pathField.centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError(tr("Není podporováno"))
+    }
+
+    // Souřadnice shora dolů – pořadí Tabu jde shora dolů jako v celém dialogu.
+    override var isFlipped: Bool { true }
+
+    /// Fokus do pole s cestou (po zamítnuté cestě).
+    func focusPath() {
+        window?.makeFirstResponder(pathField)
+    }
+
+    /// Procházet…: výběr adresáře, začíná se v adresáři z pole.
+    @objc private func browseClicked(_ sender: Any?) {
+        let current = (path as NSString).expandingTildeInPath
+        let start = current.isEmpty ? nil : URL(fileURLWithPath: current, isDirectory: true)
+        if let url = chooseDirectory(startingAt: start) {
+            pathField.stringValue = PlaceStore.normalizedFolderPath(url.path)
+        }
     }
 }

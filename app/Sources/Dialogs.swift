@@ -963,6 +963,31 @@ extension NSWindow {
     }
 }
 
+extension NSTextField {
+    /// Jednořádkové pole pro dlouhý text (cesta): text se posouvá, nezalamuje
+    /// se (druhý řádek by se useknul).
+    func makeSingleLineScrollable() {
+        usesSingleLineMode = true
+        cell?.wraps = false
+        cell?.isScrollable = true
+        lineBreakMode = .byClipping
+    }
+}
+
+/// Výběr adresáře v systémovém dialogu (modálně, i nad jiným dialogem);
+/// jde i vytvořit nový adresář.
+/// - Parameter start: adresář, ve kterém dialog začne (nil = výchozí)
+/// - Returns: vybraný adresář, nil při zrušení
+func chooseDirectory(startingAt start: URL?) -> URL? {
+    let open = NSOpenPanel()
+    open.canChooseFiles = false
+    open.canChooseDirectories = true
+    open.canCreateDirectories = true
+    open.prompt = tr("Vybrat")
+    open.directoryURL = start
+    return open.runModal() == .OK ? open.url : nil
+}
+
 /// Akční tlačítko dialogu: dosažitelné Tabem jako KeyLoopButton a navíc ho
 /// Enter stiskne, když má fokus (rozlišuje DialogWindow podle typu);
 /// mezerník ho stiskne jako každé tlačítko.
@@ -1822,10 +1847,7 @@ final class PromptDialog: NSWindowController {
             // Jednořádkové pole: dlouhá cesta se posouvá, nezalamuje se (jinak by se
             // druhý řádek useknul).
             let field = secure ? NSSecureTextField(string: value) : NSTextField(string: value)
-            field.usesSingleLineMode = true
-            field.cell?.wraps = false
-            field.cell?.isScrollable = true
-            field.lineBreakMode = .byClipping
+            field.makeSingleLineScrollable()
             content.place(field, NSRect(x: textX, y: y, width: textWidth, height: 24))
             input = field
             // Psaní do pole hlásí volajícímu (onTextChange).

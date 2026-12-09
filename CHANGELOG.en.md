@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 – 2026-12-10
+
+- Drive menu: a custom folder on a volume linked from the home folder (e.g. /Volumes/DataDisk/Backup with the link ~/DataDisk) is saved, shown and opened via the link (~/DataDisk/Backup), so “..” leads to the home folder; this also applies to folders added earlier.
+- Edit Drive Menu: Edit… button and double-click on a row – a custom folder gets its name and path changed (with Browse…, its order, visibility and shortcut are kept), an FTP/SFTP server or shared folder opens its dialog with the item selected.
+
 ## 0.9.1 – 2026-12-09
 
 - Fix: Pack (⌥F5) failed with “File or folder not found” for a folder containing a broken symbolic link. Symbolic links are now packed into ZIP, 7z and TAR as links (just like when copying), so neither a broken link nor a link to a parent folder stops packing; links in ZIP and 7z archives are restored as links when unpacking or copying from the archive.

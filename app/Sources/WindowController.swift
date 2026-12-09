@@ -2016,13 +2016,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         options.onBrowse = { [weak dialog] in
             guard let dialog else { return }
             let current = Self.packDestination(dialog.text, defaultDir: defaultDir, format: options.format)
-            let open = NSOpenPanel()
-            open.canChooseFiles = false
-            open.canChooseDirectories = true
-            open.canCreateDirectories = true
-            open.prompt = tr("Vybrat")
-            open.directoryURL = current.deletingLastPathComponent()
-            if open.runModal() == .OK, let dir = open.url {
+            if let dir = chooseDirectory(startingAt: current.deletingLastPathComponent()) {
                 dialog.text = dir.appendingPathComponent(current.lastPathComponent).path
             }
         }
@@ -2568,8 +2562,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
     func presentSheet(_ controller: NSWindowController) {
         sheetController = controller
         window!.beginSheet(controller.window!) { [weak self] _ in
-            self?.sheetController = nil
-            self?.focusActivePanel()
+            // Dialog otevřený z jiného dialogu (Upravit nabídku disků → server)
+            // už mohl tento nahradit – pak ho nerušit a fokus nebrat.
+            guard let self, self.sheetController === controller else { return }
+            self.sheetController = nil
+            self.focusActivePanel()
         }
     }
 
