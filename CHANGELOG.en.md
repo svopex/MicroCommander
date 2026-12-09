@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 – 2026-12-09
+
+- Fix: Pack (⌥F5) failed with “File or folder not found” for a folder containing a broken symbolic link. Symbolic links are now packed into ZIP, 7z and TAR as links (just like when copying), so neither a broken link nor a link to a parent folder stops packing; links in ZIP and 7z archives are restored as links when unpacking or copying from the archive.
+
 ## 0.9.0 – 2026-12-09
 
 - 7z and RAR archives open like a folder (Enter, ⌥F6 unpack, search in archives): 7z with LZMA/LZMA2, PPMd, BZip2, Deflate and BCJ filters, RAR 1.5–4.x and RAR5 including solid and multi-volume archives. Password-protected archives (AES-256, AES-128 for RAR 3/4) are read after entering the password; an archive with encrypted file names asks for it before opening. .7z and .rar files get the same archive icon as ZIP in the panel.

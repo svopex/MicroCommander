@@ -76,6 +76,8 @@ struct PackEntry {
     size: u64,
     /// Čas změny z výpisu (unixový čas; 0 = neznámý).
     mtime: i64,
+    /// Cíl symbolického odkazu, který se balí jako odkaz (ne jako to, na co ukazuje).
+    link_target: Option<String>,
 }
 
 /// Druh položky z výpisu: Some(true/false) u adresáře/souboru, None u
@@ -99,7 +101,7 @@ fn collect_entries(src: &dyn Vfs, src_dir: &str, names: &[&str]) -> SalResult<Ve
     sort_by_read_order(src, src_dir, &mut selected, |name| name);
     let mut entries = Vec::new();
     for name in selected {
-        collect_item(src, src_dir, name, by_name.get(name).copied(), "", &mut entries)?;
+        collect_item(src, src_dir, name, by_name.get(name).copied(), "", 0, &mut entries)?;
     }
     Ok(entries)
 }
@@ -110,35 +112,57 @@ fn collect_entries(src: &dyn Vfs, src_dir: &str, names: &[&str]) -> SalResult<Ve
 /// - `parent_dir` – adresář položky ve zdrojovém VFS,
 /// - `name` – jméno položky,
 /// - `item` – položka z výpisu rodiče (druh, velikost, čas; None = neznámá),
-/// - `entry_prefix` – cesta nadřazeného adresáře uvnitř archivu („“ nebo „dir/“).
+/// - `entry_prefix` – cesta nadřazeného adresáře uvnitř archivu („“ nebo „dir/“),
+/// - `followed_links` – počet odkazů na adresář, za kterými se na cestě šlo
+///   (zdroj bez čtení cíle odkazu); omezuje zacyklení jako při kopírování.
+#[allow(clippy::too_many_arguments)]
 fn collect_item(
     src: &dyn Vfs,
     parent_dir: &str,
     name: &str,
     item: Option<&VfsItem>,
     entry_prefix: &str,
+    followed_links: u32,
     entries: &mut Vec<PackEntry>,
 ) -> SalResult<()> {
     let src_path = join_path(parent_dir, name);
     let entry_name = format!("{}{}", entry_prefix, name);
-    // Druh z výpisu; odkaz a neznámá položka se ověří dotazem.
+    let mtime = item.map_or(0, |item| item.mtime);
+    // Symbolický odkaz se balí jako odkaz (v archivu jen cíl), pokud zdroj
+    // umí cíl přečíst – stejně jako při kopírování. Nefunkční odkaz ani odkaz
+    // na nadřazený adresář (smyčka) tak balení nezastaví.
+    let is_link = item.is_some_and(|item| item.kind == VfsItemKind::Link);
+    if is_link {
+        if let Some(target) = src.read_link(&src_path)? {
+            entries.push(PackEntry { src_path, entry_name, is_dir: false, size: target.len() as u64, mtime, link_target: Some(target) });
+            return Ok(());
+        }
+    }
+    // Druh z výpisu; odkaz (bez čitelného cíle) a neznámá položka se ověří dotazem.
     let is_dir = match item.and_then(|item| known_dir(item.kind)) {
         Some(value) => value,
         None => src.is_dir(&src_path)?,
     };
+    // Za odkazem na adresář se jde jen do omezené hloubky (odkaz na nadřazený
+    // adresář by jinak balení zacyklil).
+    let followed_links = followed_links + u32::from(is_link && is_dir);
+    if followed_links > crate::ops::MAX_FOLLOWED_LINKS {
+        return Err(SalError::Io(crate::i18n::trf("Odkaz {} vede do sebe sama (odkaz na nadřazený adresář?).", &[&src_path])));
+    }
     entries.push(PackEntry {
         src_path: src_path.clone(),
         entry_name: entry_name.clone(),
         is_dir,
         size: if is_dir { 0 } else { item.map_or(0, |item| item.size) },
-        mtime: item.map_or(0, |item| item.mtime),
+        mtime,
+        link_target: None,
     });
     if is_dir {
         let child_prefix = format!("{}/", entry_name);
         let mut children = src.list(&src_path)?;
         sort_by_read_order(src, &src_path, &mut children, |child| &child.name);
         for child in &children {
-            collect_item(src, &src_path, &child.name, Some(child), &child_prefix, entries)?;
+            collect_item(src, &src_path, &child.name, Some(child), &child_prefix, followed_links, entries)?;
         }
     }
     Ok(())
@@ -230,6 +254,13 @@ pub fn pack_zip(
             writer.add_directory(entry.entry_name.as_str(), base)?;
             continue;
         }
+        // Symbolický odkaz: cíl jako obsah s unixovým typem odkazu (bez šifrování,
+        // stejně jako u jiných programů – obsahuje jen cestu).
+        if let Some(target) = &entry.link_target {
+            writer.add_symlink(entry.entry_name.as_str(), target, base)?;
+            transferred += entry.size;
+            continue;
+        }
         // Soubor streamovaně po blocích s hlášením průběhu (false = zrušit).
         let mut reader = src.open_read(&entry.src_path)?;
         writer.start_file(entry.entry_name.as_str(), options)?;
@@ -295,11 +326,13 @@ impl<'a> PackProgress<'a> {
 }
 
 /// Stav zdrojového souboru čteného pro blok 7z.
-enum SourceState {
+enum SourceState<'a> {
     /// Ještě se nečetlo.
     Pending,
     /// Otevřený stream s bufferem (knihovna čte po 4 KiB).
     Open(BufReader<Box<dyn VfsReadStream>>),
+    /// Data v paměti (cíl symbolického odkazu).
+    Bytes(io::Cursor<&'a [u8]>),
     /// Dočteno a zavřeno.
     Done,
 }
@@ -312,7 +345,7 @@ enum SourceState {
 struct LazySourceReader<'a, 'p> {
     src: &'a dyn Vfs,
     path: &'a str,
-    state: SourceState,
+    state: SourceState<'a>,
     progress: &'a RefCell<PackProgress<'p>>,
 }
 
@@ -322,10 +355,11 @@ impl Read for LazySourceReader<'_, '_> {
             let stream = self.src.open_read(self.path).map_err(io::Error::other)?;
             self.state = SourceState::Open(BufReader::with_capacity(PACK_BUFFER_SIZE, stream));
         }
-        let SourceState::Open(stream) = &mut self.state else {
-            return Ok(0);
+        let read = match &mut self.state {
+            SourceState::Open(stream) => stream.read(buf)?,
+            SourceState::Bytes(bytes) => bytes.read(buf)?,
+            SourceState::Pending | SourceState::Done => return Ok(0),
         };
-        let read = stream.read(buf)?;
         // Dočtený soubor se hned zavře (uvolní spojení či soubor).
         if read == 0 {
             self.state = SourceState::Done;
@@ -344,15 +378,20 @@ const WINDOWS_ATTRIBUTE_UNIX_EXTENSION: u32 = 0x8000;
 /// Výchozí unixový mód adresáře a souboru, když zdroj práva nezná.
 const DEFAULT_DIR_MODE: u32 = 0o040755;
 const DEFAULT_FILE_MODE: u32 = 0o100644;
+/// Unixový mód symbolického odkazu (typ odkaz, práva 777 jako na macOS).
+const SYMLINK_MODE: u32 = 0o120777;
 
 /// Unixový mód položky (typ + práva): u lokálního disku skutečný, jinak výchozí.
 fn unix_mode(src: &dyn Vfs, entry: &PackEntry) -> u32 {
     use std::os::unix::fs::PermissionsExt;
+    if entry.link_target.is_some() {
+        return SYMLINK_MODE;
+    }
     let default = if entry.is_dir { DEFAULT_DIR_MODE } else { DEFAULT_FILE_MODE };
     let Some(local) = src.as_local() else {
         return default;
     };
-    // Typ podle zabalené položky (odkaz se balí jako to, na co ukazuje), práva z disku.
+    // Typ podle zabalené položky (odkaz bez čitelného cíle se balí jako to, na co ukazuje), práva z disku.
     let type_bits = default & 0o170000;
     std::fs::metadata(local.disk_path(&entry.src_path))
         .map(|metadata| type_bits | (metadata.permissions().mode() & 0o7777))
@@ -447,7 +486,12 @@ pub fn pack_7z(
         let readers: Vec<SourceReader<LazySourceReader<'_, '_>>> = block
             .iter()
             .map(|entry| {
-                SourceReader::new(LazySourceReader { src, path: &entry.src_path, state: SourceState::Pending, progress: &state })
+                // Odkaz nese jako data svůj cíl, soubor se otevře až při čtení.
+                let source = match &entry.link_target {
+                    Some(target) => SourceState::Bytes(io::Cursor::new(target.as_bytes())),
+                    None => SourceState::Pending,
+                };
+                SourceReader::new(LazySourceReader { src, path: &entry.src_path, state: source, progress: &state })
             })
             .collect();
         writer.push_archive_entries(archive_entries, readers).map_err(seven_zip_write_error)?;
@@ -518,6 +562,13 @@ fn write_tar<W: Write>(output: W, src: &dyn Vfs, entries: &[PackEntry], progress
             header.set_entry_type(tar::EntryType::Directory);
             header.set_size(0);
             builder.append_data(&mut header, format!("{}/", entry.entry_name), io::empty())?;
+            continue;
+        }
+        // Symbolický odkaz: záznam typu odkaz s cílem (dlouhý cíl rozšířeným záznamem).
+        if let Some(target) = &entry.link_target {
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_size(0);
+            builder.append_link(&mut header, &entry.entry_name, target)?;
             continue;
         }
         header.set_entry_type(tar::EntryType::Regular);
@@ -665,6 +716,31 @@ mod tests {
             assert_eq!(read_all(&tar, "/pod/b.txt").unwrap(), "tajny obsah b");
             assert!(tar.is_dir("/pod").unwrap());
         }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn test_pack_symlinks_as_links() {
+        // Nefunkční odkaz a odkaz na nadřazený adresář (smyčka) balení nezastaví.
+        let base = prepare_source("links");
+        std::os::unix::fs::symlink("neexistuje.txt", base.join("src/pod/rozbity")).unwrap();
+        std::os::unix::fs::symlink("..", base.join("src/pod/nahoru")).unwrap();
+        let src = LocalFs::new(None).unwrap();
+        let src_dir = base.join("src").to_string_lossy().to_string();
+        let names = ["a.txt", "pod"];
+        pack_zip(&src, &src_dir, &names, &base.join("o.zip"), &PackEncryption::None, &mut NoProgress).unwrap();
+        pack_7z(&src, &src_dir, &names, &base.join("o.7z"), None, false, &mut NoProgress).unwrap();
+        pack_tar(&src, &src_dir, &names, &base.join("o.tar"), false, &mut NoProgress).unwrap();
+        // TAR: odkazy jako odkazy s původním cílem.
+        let tar = crate::tarfs::TarFs::open(&base.join("o.tar")).unwrap();
+        assert_eq!(tar.read_link("/pod/rozbity").unwrap().as_deref(), Some("neexistuje.txt"));
+        assert_eq!(tar.read_link("/pod/nahoru").unwrap().as_deref(), Some(".."));
+        // ZIP a 7z: odkaz jako odkaz s cílem (vlastní čtení ho obnoví jako odkaz).
+        let zip = ZipFs::open(&base.join("o.zip")).unwrap();
+        assert_eq!(zip.read_link("/pod/rozbity").unwrap().as_deref(), Some("neexistuje.txt"));
+        let seven = crate::sevenzfs::SevenZipFs::open(&base.join("o.7z"), None).unwrap();
+        assert_eq!(seven.read_link("/pod/nahoru").unwrap().as_deref(), Some(".."));
+        assert!(seven.list("/pod").unwrap().iter().any(|item| item.name == "rozbity" && item.kind == VfsItemKind::Link));
         fs::remove_dir_all(&base).unwrap();
     }
 

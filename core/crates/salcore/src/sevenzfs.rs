@@ -82,13 +82,29 @@ pub(crate) fn probe_encryption(archive_path: &Path) -> SalResult<EncryptionProbe
                 if file.is_directory || file.is_anti_item {
                     continue;
                 }
-                probe.add(&file.name, file_encryption(&archive, file_index), file.size, false);
+                probe.add(&file.name, file_encryption(&archive, file_index), file.size, is_symlink(file));
             }
         }
         Err(SevenZipError::PasswordRequired) => probe.summary.names_encryption = ItemEncryption::Aes256 as u32,
         Err(error) => return Err(map_error(error, false)),
     }
     Ok(probe)
+}
+
+/// Příznak 7-Zipu „horních 16 bitů atributů je unixový `st_mode`“.
+const ATTRIBUTE_UNIX_EXTENSION: u32 = 0x8000;
+/// Maska a hodnota typu „symbolický odkaz“ v unixovém módu.
+const UNIX_TYPE_MASK: u32 = 0o170000;
+const UNIX_TYPE_SYMLINK: u32 = 0o120000;
+/// Nejdelší cíl symbolického odkazu uloženého v datech položky.
+const MAX_LINK_TARGET: u64 = 4096;
+
+/// Je položka symbolický odkaz (unixový typ v atributech, cíl v datech –
+/// tak odkazy ukládá 7-Zip na Unixu i MicroCommander)?
+fn is_symlink(file: &sevenz_rust2::ArchiveEntry) -> bool {
+    file.has_windows_attributes
+        && file.windows_attributes & ATTRIBUTE_UNIX_EXTENSION != 0
+        && (file.windows_attributes >> 16) & UNIX_TYPE_MASK == UNIX_TYPE_SYMLINK
 }
 
 /// Šifrování souboru archivu: AES-256, pokud má data v šifrovaném bloku.
@@ -267,7 +283,13 @@ impl SevenZipFs {
                 block_index,
                 size: if file.is_directory { 0 } else { file.size },
                 mtime: if file.has_last_modified_date { nt_time_to_unix(file.last_modified_date.into()) } else { 0 },
-                kind: if file.is_directory { VfsItemKind::Dir } else { VfsItemKind::File },
+                kind: if file.is_directory {
+                    VfsItemKind::Dir
+                } else if is_symlink(file) && block_index.is_some() {
+                    VfsItemKind::Link
+                } else {
+                    VfsItemKind::File
+                },
                 encryption,
             };
             // U duplicitních jmen platí poslední záznam (jako při rozbalování).
@@ -346,6 +368,23 @@ impl Vfs for SevenZipFs {
         }
         let rx = self.request_entry(entry, block_index)?;
         Ok(Box::new(ChannelReader::open(rx, entry.size)?))
+    }
+
+    fn read_link(&self, path: &str) -> SalResult<Option<String>> {
+        // Cíl odkazu je obsah jeho položky (rozumně krátký).
+        let Some(entry) = archive::find_entry(&self.index, path).filter(|entry| entry.kind == VfsItemKind::Link) else {
+            return Ok(None);
+        };
+        let Some(block_index) = entry.block_index else {
+            return Ok(None);
+        };
+        if entry.encryption.is_encrypted() && self.password.get().is_none() {
+            return Err(SalError::PasswordRequired);
+        }
+        let rx = self.request_entry(entry, block_index)?;
+        let mut target = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(ChannelReader::open(rx, entry.size)?, MAX_LINK_TARGET), &mut target)?;
+        Ok(Some(String::from_utf8_lossy(&target).into_owned()))
     }
 
     fn read_order(&self, path: &str) -> Option<u64> {

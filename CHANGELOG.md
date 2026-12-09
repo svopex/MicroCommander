@@ -1,5 +1,9 @@
 # Historie změn
 
+## 0.9.1 – 2026-12-09
+
+- Oprava: Zabalit (⌥F5) skončilo chybou „Soubor nebo adresář nebyl nalezen“ u adresáře s nefunkčním symbolickým odkazem. Symbolické odkazy se teď do ZIP, 7z i TAR balí jako odkazy (stejně jako při kopírování), takže balení nezastaví ani nefunkční odkaz, ani odkaz na nadřazený adresář; odkazy v ZIP a 7z se při rozbalení či kopírování z archivu obnoví jako odkazy.
+
 ## 0.9.0 – 2026-12-09
 
 - Archivy 7z a RAR se otevírají jako adresář (Enter, ⌥F6 rozbalit, hledání v archivech): 7z s metodami LZMA/LZMA2, PPMd, BZip2, Deflate a filtry BCJ, RAR 1.5–4.x i RAR5 včetně solidních a vícedílných archivů. Zaheslované archivy (AES-256, u RAR 3/4 AES-128) se čtou po zadání hesla; archiv se šifrovanými jmény souborů se na heslo zeptá už při vstupu. Soubory .7z a .rar mají v panelu ikonu archivu jako ZIP.

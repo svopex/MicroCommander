@@ -225,6 +225,9 @@ struct ZipIndexEntry {
     encryption: ItemEncryption,
 }
 
+/// Nejdelší cíl symbolického odkazu uloženého v datech položky archivu.
+const MAX_LINK_TARGET: u64 = 4096;
+
 /// VFS nad ZIP archivem na disku.
 pub struct ZipFs {
     /// Cesta k souboru archivu na lokálním disku.
@@ -266,11 +269,19 @@ impl ZipFs {
             let is_dir = file.is_dir();
             let encryption = if is_dir { ItemEncryption::None } else { entry_encryption(&file) };
             any_encrypted |= encryption.is_encrypted();
+            // Symbolický odkaz (unixový typ v atributech) nese v datech svůj cíl.
+            let kind = if is_dir {
+                VfsItemKind::Dir
+            } else if file.is_symlink() {
+                VfsItemKind::Link
+            } else {
+                VfsItemKind::File
+            };
             let entry = ZipIndexEntry {
                 archive_index,
                 size: if is_dir { 0 } else { file.size() },
                 mtime: zip_time_to_unix(file.last_modified().unwrap_or_default()),
-                kind: if is_dir { VfsItemKind::Dir } else { VfsItemKind::File },
+                kind,
                 encryption,
             };
             // U duplicitních jmen platí poslední záznam (jako při rozbalování).
@@ -288,6 +299,12 @@ impl ZipFs {
     /// Aktuální heslo (kopie, aby se zámek nedržel během čtení).
     fn current_password(&self) -> Option<String> {
         self.password.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    /// Otevře data položky (souboru nebo cíle odkazu) nad vlastním klonem archivu.
+    fn open_entry(&self, entry: &ZipIndexEntry) -> SalResult<ZipReadStream> {
+        let password = self.current_password();
+        ZipReadStream::open(self.archive.clone(), entry.archive_index, entry.encryption.is_encrypted(), password.as_deref())
     }
 }
 
@@ -382,13 +399,17 @@ impl Vfs for ZipFs {
         let entry = archive::find_entry(&self.index, path)
             .filter(|entry| entry.kind == VfsItemKind::File)
             .ok_or(SalError::NotFound)?;
-        let password = self.current_password();
-        Ok(Box::new(ZipReadStream::open(
-            self.archive.clone(),
-            entry.archive_index,
-            entry.encryption.is_encrypted(),
-            password.as_deref(),
-        )?))
+        Ok(Box::new(self.open_entry(entry)?))
+    }
+
+    fn read_link(&self, path: &str) -> SalResult<Option<String>> {
+        // Cíl odkazu je obsah jeho položky (rozumně krátký).
+        let Some(entry) = archive::find_entry(&self.index, path).filter(|entry| entry.kind == VfsItemKind::Link) else {
+            return Ok(None);
+        };
+        let mut target = Vec::new();
+        self.open_entry(entry)?.take(MAX_LINK_TARGET).read_to_end(&mut target)?;
+        Ok(Some(String::from_utf8_lossy(&target).into_owned()))
     }
 
     fn open_write(&self, _path: &str, _size_hint: Option<u64>) -> SalResult<Box<dyn VfsWriteStream>> {

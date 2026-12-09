@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.9.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.9.1**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 
@@ -56,7 +56,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   sdílené složky sítě Windows (SMB, připojené do `/Volumes`); kopie, přesun a mazání mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,
   přejmenování v panelu, Duplikovat, Zabalit (⌥F5: výchozí ZIP, i AES-256; 7z s AES-256
-  a šifrovanými jmény; TAR, TAR.GZ – formát přepne i přípona v cestě), rozbalení, Změnit
+  a šifrovanými jmény; TAR, TAR.GZ – formát přepne i přípona v cestě; odkazy jako odkazy), rozbalení, Změnit
   atributy, Oprávnění, Vlastnosti, Obsazené místo, Informace o jednotce, Porovnat adresáře.
 - **Hledání:** nemodální okno podle Salamandera – masky (`*`, `?`, `#`, `;`, `|`),
   obsah souborů (text, HEX, regulární výraz), atributy, velikost, datum, hledání

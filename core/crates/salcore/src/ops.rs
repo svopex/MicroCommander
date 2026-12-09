@@ -19,7 +19,7 @@ const COPY_BUFFER_SIZE: usize = 256 * 1024;
 /// Kolik odkazů na adresář smí být zanořeno v sobě, když se odkazy přenášejí
 /// obsahem (cíl odkazy neumí). Odkaz na nadřazený adresář by jinak přenos
 /// zacyklil; skutečné stromy tolik odkazů v jedné cestě nemají.
-const MAX_FOLLOWED_LINKS: u32 = 16;
+pub(crate) const MAX_FOLLOWED_LINKS: u32 = 16;
 
 /// Rozhodnutí při existenci cílového souboru/adresáře.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
