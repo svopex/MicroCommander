@@ -1,11 +1,11 @@
 # Historie změn
 
-## Připravovaná verze
+## 0.9.0 – 2026-12-09
 
 - Archivy 7z a RAR se otevírají jako adresář (Enter, ⌥F6 rozbalit, hledání v archivech): 7z s metodami LZMA/LZMA2, PPMd, BZip2, Deflate a filtry BCJ, RAR 1.5–4.x i RAR5 včetně solidních a vícedílných archivů. Zaheslované archivy (AES-256, u RAR 3/4 AES-128) se čtou po zadání hesla; archiv se šifrovanými jmény souborů se na heslo zeptá už při vstupu. Soubory .7z a .rar mají v panelu ikonu archivu jako ZIP.
 - Zabalit (⌥F5) umí kromě ZIPu i 7z (LZMA2, solidní bloky) se šifrováním AES-256 a volitelně i jmen souborů. Výchozí zůstává ZIP, formát přepne popup Formát nebo přípona .zip/.7z v cestě; dialog jde dál celý ovládat klávesnicí.
 - Zabalit (⌥F5) umí i TAR a TAR.GZ (bez šifrování, s unixovými právy); samostatný soubor .gz (bez TAR uvnitř) se otevře jako archiv s jediným rozbaleným souborem.
-- Odznak šifrování „C“ za jménem mají kromě ZIPu i soubory .7z a .rar (zelený = AES, i se šifrovanými jmény souborů; červený = stará šifra RAR nebo jen část šifrovaná; šedý přeškrtnutý = bez hesla; oranžový „!“ = nejde přečíst) a šedý přeškrtnutý i .tar, .tar.gz a .gz, které šifrování neumí.
+- Odznak šifrování „C“ za jménem mají kromě ZIPu i soubory .7z a .rar (zelený = AES, zelený zámek = šifrovaná i jména souborů; červený = stará šifra RAR nebo jen část šifrovaná; šedý přeškrtnutý = bez hesla; oranžový „!“ = nejde přečíst) a šedý přeškrtnutý i .tar, .tar.gz a .gz, které šifrování neumí.
 
 ## 0.8.0 – 2026-12-09
 

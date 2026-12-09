@@ -225,5 +225,6 @@
   "MicroCommander ho neotevře. Jiné programy ho možná rozbalí – výsledek ale zkontrolujte, soubory mohou chybět nebo být poškozené.": "MicroCommander cannot open it. Other programs may unpack it – but check the result, files may be missing or damaged.",
   "Šifrováno %@ i se jmény souborů": "Encrypted with %@ including file names",
   "šifrováno – %@ i jména souborů": "encrypted – %@ including file names",
-  "Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu.": "Enter offers to unpack it with the macOS tool, showing progress in the terminal."
+  "Enter nabídne rozbalení nástrojem macOS s výpisem v terminálu.": "Enter offers to unpack it with the macOS tool, showing progress in the terminal.",
+  "Šifrováno i se jmény souborů": "Encrypted including file names"
 }

@@ -14,7 +14,7 @@ Swift/AppKit UI.*
 
 ## Verze a historie změn
 
-Aktuální verze je **0.8.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
+Aktuální verze je **0.9.0**. Verze se číslují podle [sémantického verzování](https://semver.org/lang/cs/)
 `HLAVNÍ.VEDLEJŠÍ.OPRAVA`: opravy zvyšují poslední číslo, nové funkce prostřední,
 nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou formáty stabilní.
 
@@ -51,7 +51,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ/7z/RAR a samostatný .gz (jen čtení,
   i zaheslované ZIP AES/ZipCrypto, 7z a RAR AES i se šifrovanými jmény – heslo se zadá
   už při vstupu, RAR i vícedílné; odznak „C“ za jménem archivu či položky: červený =
-  ZipCrypto/starý RAR nebo jen část šifrovaná, zelený = AES (i šifrovaná jména), šedý
+  ZipCrypto/starý RAR nebo jen část šifrovaná, zelený = AES (zámek = i šifrovaná jména), šedý
   přeškrtnutý = bez hesla (TAR, GZ vždy), oranžový „!“ = nejde přečíst; klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
   sdílené složky sítě Windows (SMB, připojené do `/Volumes`); kopie, přesun a mazání mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,

@@ -6,8 +6,9 @@
 // jména), cache zjištěného šifrování souborů archivů na lokálním disku,
 // obrázek odznaku a popover s vysvětlením po kliknutí.
 // Červený odznak = slabá ochrana (ZipCrypto, stará šifra RAR nebo jen část
-// souborů šifrovaná), zelený = všechny neprázdné soubory (nebo celý archiv
-// i se jmény) šifrované AES, šedý přeškrtnutý = archiv bez hesla (TAR a gzip
+// souborů šifrovaná), zelený = všechny neprázdné soubory šifrované AES,
+// zelený se zámkem = celý archiv šifrovaný i se jmény souborů (7z, RAR),
+// šedý přeškrtnutý = archiv bez hesla (TAR a gzip
 // vždy), oranžový vykřičník = archiv nejde přečíst (poškozený, neúplný…);
 // poslední dva jen u souboru archivu, ne u položek uvnitř archivu.
 
@@ -245,13 +246,15 @@ struct EncryptionInfo: Equatable {
     }
 
     /// Obrázek odznaku: bílé „C“ v červeném (slabá ochrana) či zeleném (AES)
-    /// kruhu, u archivu bez hesla šedé přeškrtnuté.
+    /// kruhu, bílý zámek v zeleném kruhu u archivu šifrovaného i se jmény
+    /// souborů, u archivu bez hesla šedé přeškrtnuté.
     var badgeImage: NSImage {
         switch protection {
         case .unreadable: return unreadableBadgeImage
         case .none: return unencryptedBadgeImage
         case .zipCrypto, .partial: return weakBadgeImage
-        case .aes, .aesWithNames: return strongBadgeImage
+        case .aes: return strongBadgeImage
+        case .aesWithNames: return fullyEncryptedBadgeImage
         }
     }
 }
@@ -298,6 +301,10 @@ private func makeUnencryptedBadgeImage() -> NSImage {
 
 private let weakBadgeImage = makeBadgeImage(color: .systemRed, description: tr("Šifrováno"))
 private let strongBadgeImage = makeBadgeImage(color: .systemGreen, description: tr("Šifrováno"))
+/// Archiv šifrovaný celý i se jmény souborů (7z, RAR): zelený jako AES, ale
+/// se zámkem místo „C“ – na první pohled je vidět, že bez hesla není vidět nic.
+private let fullyEncryptedBadgeImage = makeBadgeImage(color: .systemGreen, description: tr("Šifrováno i se jmény souborů"),
+                                                      symbolName: "lock.circle.fill")
 private let unencryptedBadgeImage = makeUnencryptedBadgeImage()
 
 /// Odznak archivu, který nejde přečíst: bílý vykřičník v oranžovém trojúhelníku.
