@@ -2,7 +2,8 @@
 
 ## Připravovaná verze
 
-- Nastavení › Panely: tlačítko „Písmo panelu“ (jako v Salamanderu) mění písmo a velikost jmen v seznamu souborů; nabídka Výchozí písmo / Vlastní písmo… (panel písem macOS), náhled ukazuje velikost (8–72 pt) a jméno písma. Text je v řádku svisle na střed, výška řádků, šířky sloupců Podrobného režimu i buňky režimů Ikony, Miniatury a Dlaždice se písmu přizpůsobí; písmo se ukládá i do souboru s nastavením.
+- Nastavení › Panely: tlačítko „Písmo panelu“ (jako v Salamanderu) mění písmo a velikost jmen v seznamu souborů; nabídka Výchozí písmo / Vlastní písmo… (dialog s výběrem písma, řezu a velikosti 8–72 pt a ukázkou ve skutečné velikosti), náhled ukazuje velikost a jméno písma. Text je v řádku svisle na střed, výška řádků, šířky sloupců Podrobného režimu i buňky režimů Ikony, Miniatury a Dlaždice se písmu přizpůsobí; písmo se ukládá i do souboru s nastavením.
+- Nastavení: změny voleb (skryté soubory, lišta, barevné schéma, písmo…) se v panelech projeví hned, OK je potvrdí a Zrušit nebo zavření okna je vrátí; klávesové zkratky a připojení se ukládají až tlačítkem OK.
 
 ## 0.7.0 – 2026-12-06
 

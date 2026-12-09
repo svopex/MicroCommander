@@ -776,6 +776,10 @@ final class UIKeyCheck {
         var resetExpected = SettingsSnapshot.defaults
         resetExpected.connections = connections
         check(dialog.draft == resetExpected, "Obnovit vše nastaví v dialogu výchozí hodnoty a připojení ponechá")
+        // Dialog Písmo panelu ukáže zadané písmo a vrátí ho beze změny (i systémové).
+        let menlo = PanelFontChoice(name: "Menlo-Bold", size: 20)
+        check(PanelFontDialog(choice: menlo).choice == menlo && PanelFontDialog(choice: PanelFontChoice()).choice == PanelFontChoice(),
+              "dialog Písmo panelu vrátí zadané písmo, řez i velikost")
 
         /// Zapíše text jako soubor nastavení a zkusí ho načíst.
         func read(_ json: String) -> Result<SettingsSnapshot, Error> {
@@ -1410,6 +1414,10 @@ final class UIKeyCheck {
             // Volitelný snímek okna Nastavení.
             if let path = ProcessInfo.processInfo.environment["SAL_SETTINGS_SNAPSHOT"] {
                 self.writeSnapshot(SettingsWindowController(), to: path)
+            }
+            // Volitelný snímek dialogu Písmo panelu (Menlo tučné 24 pt).
+            if let path = ProcessInfo.processInfo.environment["SAL_FONT_SNAPSHOT"] {
+                self.writeSnapshot(PanelFontDialog(choice: PanelFontChoice(name: "Menlo-Bold", size: 24)), to: path)
             }
             // Volitelný snímek dialogu „Upravit nabídku disků“.
             if let path = ProcessInfo.processInfo.environment["SAL_PLACES_SNAPSHOT"] {

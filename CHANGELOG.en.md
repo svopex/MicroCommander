@@ -2,7 +2,8 @@
 
 ## Upcoming version
 
-- Settings › Panels: a “Panel font” button (as in Salamander) changes the font and size of names in the file list; its menu offers Default font / Custom font… (the macOS font panel), the preview shows the size (8–72 pt) and font name. Text is vertically centered in the row; row height, Detailed mode column widths and the cells of the Icons, Thumbnails and Tiles modes adapt to the font; the font is also saved to the settings file.
+- Settings › Panels: a “Panel font” button (as in Salamander) changes the font and size of names in the file list; its menu offers Default font / Custom font… (a dialog to choose the font, typeface and size 8–72 pt with a sample at the real size), the preview shows the size and font name. Text is vertically centered in the row; row height, Detailed mode column widths and the cells of the Icons, Thumbnails and Tiles modes adapt to the font; the font is also saved to the settings file.
+- Settings: option changes (hidden files, bar, color scheme, font…) take effect in the panels immediately, OK confirms them and Cancel or closing the window reverts them; keyboard shortcuts and connections are saved only with OK.
 
 ## 0.7.0 – 2026-12-06
 

@@ -718,9 +718,16 @@ struct PanelFontChoice: Equatable {
     ///   - name: jméno písma (prázdné nebo systémové „.AppleSystemUI…“ = systémové písmo)
     ///   - size: velikost v bodech (zaokrouhlí se a omezí na `sizeRange`)
     init(name: String, size: Double) {
-        // Systémové písmo z panelu písem má interní jméno s tečkou – ukládá se jako výchozí.
+        // Systémové písmo má interní jméno s tečkou (např. v ručně upraveném
+        // souboru nastavení) – ukládá se jako výchozí.
         self.name = name.hasPrefix(".") ? "" : name
-        self.size = min(max(size.rounded(), Self.sizeRange.lowerBound), Self.sizeRange.upperBound)
+        self.size = Self.clampedSize(size)
+    }
+
+    /// Velikost zaokrouhlená na celé body a omezená na `sizeRange`.
+    /// - Parameter size: požadovaná velikost v bodech
+    static func clampedSize(_ size: Double) -> Double {
+        min(max(size.rounded(), sizeRange.lowerBound), sizeRange.upperBound)
     }
 
     /// Výchozí písmo (systémové, 12 pt)?

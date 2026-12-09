@@ -3,7 +3,9 @@
 
 // Nastavení aplikace (⌘,) ve stylu dialogu Konfigurace Salamandera: vlevo
 // seznam kategorií (Obecné, Panely, Barvy, Hlavní okno, Klávesnice), vpravo stránka
-// s nadpisem, dole OK / Zrušit – změny se uloží až tlačítkem OK. Stránka
+// s nadpisem, dole OK / Zrušit. Volby se v panelech projeví hned při změně, OK je
+// potvrdí, Zrušit (i zavření okna) vrátí stav z otevření dialogu; klávesové zkratky
+// a připojení se uloží až tlačítkem OK. Stránka
 // Klávesnice mění klávesové zkratky všech příkazů (KeyBindings). Vlevo dole
 // Obnovit vše (výchozí hodnoty), Načíst ze souboru… a Uložit do souboru…
 // (SettingsSnapshot – nastavení jako soubor JSON včetně uložených připojení
@@ -181,10 +183,21 @@ struct SettingsSnapshot: Codable, Equatable {
         return snapshot
     }
 
-    /// Uloží snímek jako platné nastavení aplikace. Volby s viditelným dopadem
-    /// (lišta, schéma, písmo, skryté soubory, zkratky) se zapisují jen při změně –
-    /// jejich zápis překresluje okno a posílá oznámení.
+    /// Uloží snímek jako platné nastavení aplikace: volby (applyOptions),
+    /// klávesové zkratky (jen při změně – zápis posílá oznámení) a připojení.
     func apply() {
+        applyOptions()
+        if KeyBindings.overrides != keyBindings {
+            KeyBindings.overrides = keyBindings
+        }
+        connections?.apply()
+    }
+
+    /// Uloží jen volby (bez klávesových zkratek a připojení) – dialog Nastavení
+    /// je používá hned při změně, aby se projevily v panelech; Zrušit vrátí
+    /// stav z otevření dialogu. Volby s viditelným dopadem (lišta, schéma, písmo,
+    /// skryté soubory) se zapisují jen při změně – jejich zápis překresluje okno.
+    func applyOptions() {
         Settings.savePanelPaths = savePanelPaths
         Settings.markingIncludesDirs = markingIncludesDirs
         if Settings.showMiddleBar != showMiddleBar {
@@ -199,10 +212,6 @@ struct SettingsSnapshot: Codable, Equatable {
         if Settings.panelFont != panelFont {
             Settings.panelFont = panelFont
         }
-        if KeyBindings.overrides != keyBindings {
-            KeyBindings.overrides = keyBindings
-        }
-        connections?.apply()
     }
 
     // MARK: Soubor
@@ -281,7 +290,7 @@ struct SettingsSnapshot: Codable, Equatable {
 }
 
 /// Okno Nastavení (jedno pro celou aplikaci, otevírá se z menu ⌘,).
-final class SettingsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+final class SettingsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     /// Jediná instance (okno se při dalším otevření jen přenese dopředu).
     private static var shared: SettingsWindowController?
 
@@ -306,7 +315,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private let pageContainer = NSView()
     private var pageViews: [Page: NSView] = [:]
 
-    // Volby stránek (hodnoty se zapíšou až tlačítkem OK).
+    // Volby stránek (použijí se hned při změně – applyLive).
     private let savePathsBox = NSButton(checkboxWithTitle: tr("Před ukončením uložit adresáře panelů"),
                                         target: nil, action: nil)
     private let showHiddenBox = NSButton(checkboxWithTitle: tr("Zobrazovat skryté soubory a adresáře"),
@@ -319,7 +328,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     /// Písmo panelu (stránka Panely): tlačítko s nabídkou a náhled jako v Salamanderu.
     private let panelFontButton = NSButton(title: tr("Písmo panelu"), target: nil, action: nil)
     private let panelFontPreview = NSTextField(labelWithString: "")
-    /// Rozpracovaná volba písma panelu (uloží se až tlačítkem OK).
+    /// Volba písma panelu v dialogu (v panelech se použije hned – applyLive).
     private var draftPanelFont = PanelFontChoice() {
         didSet { updatePanelFontPreview() }
     }
@@ -342,8 +351,12 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     static func show() {
         let controller = shared ?? SettingsWindowController()
         shared = controller
-        // Vždy aktuální uložené nastavení (rozpracované změny z minula se zahodí).
-        controller.draft = .current
+        // Otevřené okno se jen přenese dopředu (rozpracované změny i stav pro
+        // Zrušit zůstanou); jinak aktuální uložené nastavení.
+        if controller.window?.isVisible != true {
+            controller.original = .current
+            controller.draft = controller.original
+        }
         controller.selectSavedLanguage()
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
@@ -358,8 +371,24 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         // Na střed jen při vytvoření (posunuté okno zůstává, kde ho uživatel nechal).
         window.center()
         super.init(window: window)
+        window.delegate = self
         buildLayout()
         selectPage(.general)
+    }
+
+    /// Nastavení, ke kterému se vrátí zavření okna: při otevření dialogu
+    /// platné, po OK potvrzené (Zrušit a křížek tak vrátí volby použité během úprav).
+    private var original = SettingsSnapshot.current
+
+    /// Použije volby z dialogu hned (panely se překreslí); zkratky a připojení
+    /// až tlačítkem OK. Akce zaškrtávacích voleb a schématu.
+    @objc private func applyLive(_ sender: Any? = nil) {
+        draft.applyOptions()
+    }
+
+    /// Zavření okna (Zrušit, křížek, i po OK) vrátí volby na `original`.
+    func windowWillClose(_ notification: Notification) {
+        original.applyOptions()
     }
 
     required init?(coder: NSCoder) {
@@ -406,13 +435,13 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         cancelButton.keyEquivalent = "\u{1b}"
 
         // Vlevo dole: výchozí hodnoty a nastavení v souboru. Všechna tři tlačítka
-        // pracují s hodnotami v dialogu – platit začnou až tlačítkem OK.
+        // pracují s hodnotami v dialogu – volby platí hned, zkratky a připojení až tlačítkem OK.
         let resetAllButton = NSButton(title: tr("Obnovit vše"), target: self, action: #selector(resetAllSettingsClicked(_:)))
         resetAllButton.toolTip = tr("Nastaví všechny volby i klávesové zkratky na výchozí hodnoty; servery, "
-                                    + "sdílené složky a nabídku disků ponechá (uloží se až tlačítkem OK).")
+                                    + "sdílené složky a nabídku disků ponechá (volby platí hned, zkratky až tlačítkem OK).")
         let importButton = NSButton(title: tr("Načíst ze souboru…"), target: self, action: #selector(importClicked(_:)))
         importButton.toolTip = tr("Načte do dialogu nastavení uložené v souboru; servery, sdílené složky a nabídku "
-                                  + "disků nahradí obsahem souboru (uloží se až tlačítkem OK).")
+                                  + "disků nahradí obsahem souboru (volby platí hned, zkratky a připojení až tlačítkem OK).")
         let exportButton = NSButton(title: tr("Uložit do souboru…"), target: self, action: #selector(exportClicked(_:)))
         exportButton.toolTip = tr("Uloží nastavení zobrazené v dialogu do souboru JSON včetně FTP/SFTP serverů, "
                                   + "sdílených složek sítě a nabídky disků (hesla na přání).")
@@ -459,6 +488,11 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         ])
         window?.contentView = content
 
+        // Každá změna volby se projeví hned (applyLive).
+        for control in [savePathsBox, showHiddenBox, markDirsBox, middleBarBox, schemePopup] as [NSControl] {
+            control.target = self
+            control.action = #selector(applyLive(_:))
+        }
         pageViews = [
             .general: generalPage(),
             .panels: panelsPage(),
@@ -561,46 +595,26 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
     }
 
-    /// Výchozí písmo: systémové písmo 12 pt (uloží se až tlačítkem OK).
+    /// Výchozí písmo: systémové písmo 12 pt (v panelech hned).
     @objc private func defaultPanelFontChosen(_ sender: Any?) {
         draftPanelFont = PanelFontChoice()
+        applyLive()
     }
 
-    /// Vlastní písmo: systémový panel písem s rozpracovaným písmem; každá změna
-    /// v něm se hned ukáže v náhledu (changeFont). Nabízí jen řez a velikost.
+    /// Vlastní písmo: dialog Písmo panelu s ukázkou; každá změna v něm se hned
+    /// projeví v panelech, Zrušit v něm vrátí předchozí písmo.
     @objc private func customPanelFontChosen(_ sender: Any?) {
-        let manager = NSFontManager.shared
-        manager.target = self
-        manager.action = #selector(changePanelFont(_:))
-        manager.setSelectedFont(draftPanelFont.font, isMultiple: false)
-        manager.orderFrontFontPanel(self)
-    }
-
-    /// Změna v panelu písem: převede rozpracované písmo na vybrané.
-    @objc private func changePanelFont(_ sender: NSFontManager?) {
-        guard let manager = sender else { return }
-        let font = manager.convert(draftPanelFont.font)
-        draftPanelFont = PanelFontChoice(name: font.fontName, size: Double(font.pointSize))
-        // Velikost mimo nastavitelný rozsah (nebo necelá) se upravila – panel písem
-        // ukáže skutečně použitou velikost, aby neukazoval jinou, než platí.
-        if Double(font.pointSize) != draftPanelFont.size {
-            manager.setSelectedFont(draftPanelFont.font, isMultiple: false)
+        guard let window else { return }
+        let previous = draftPanelFont
+        let dialog = PanelFontDialog(choice: previous)
+        dialog.onChange = { [weak self] choice in
+            self?.draftPanelFont = choice
+            self?.applyLive()
         }
-    }
-
-    /// Panel písem nabízí jen písmo, řez a velikost (bez barev a efektů).
-    func validModesForFontPanel(_ fontPanel: NSFontPanel) -> NSFontPanel.ModeMask {
-        [.face, .size, .collection]
-    }
-
-    /// Zavře panel písem otevřený z Nastavení (při OK / Zrušit).
-    private func closeFontPanel() {
-        let manager = NSFontManager.shared
-        if manager.target === self {
-            // Výchozí akce panelu písem pro ostatní okna (textová pole).
-            manager.target = nil
-            manager.action = NSSelectorFromString("changeFont:")
-            NSFontPanel.shared.orderOut(nil)
+        dialog.begin(over: window) { [weak self] accepted in
+            guard !accepted else { return }
+            self?.draftPanelFont = previous
+            self?.applyLive()
         }
     }
 
@@ -729,8 +743,8 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     /// OK: uloží všechny volby a zkratky a zavře okno.
     @objc private func okClicked(_ sender: Any?) {
-        closeFontPanel()
-        draft.apply()
+        original = draft
+        original.apply()
         // Jazyk: uloží se jen při změně; platí až po restartu, proto upozornění
         let choice = Localization.choices[max(0, languagePopup.indexOfSelectedItem)].code
         let languageChanged = choice != Localization.savedChoice
@@ -746,18 +760,18 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         }
     }
 
-    /// Zrušit: zavře okno bez uložení (při dalším otevření se načte uložený stav).
+    /// Zrušit: zavře okno a vrátí volby z otevření dialogu (windowWillClose).
     @objc private func cancelClicked(_ sender: Any?) {
-        closeFontPanel()
         window?.close()
     }
 
     // MARK: Výchozí hodnoty a soubor
 
-    /// Obnovit vše: všechny stránky dialogu na výchozí hodnoty (uloží až OK);
-    /// servery, sdílené složky a nabídka disků zůstanou.
+    /// Obnovit vše: všechny stránky dialogu na výchozí hodnoty (volby hned,
+    /// zkratky až OK); servery, sdílené složky a nabídka disků zůstanou.
     @objc private func resetAllSettingsClicked(_ sender: Any?) {
         draft = .defaults
+        applyLive()
     }
 
     /// Uložit do souboru: nastavení zobrazené v dialogu (i rozpracované) jako JSON.
@@ -800,6 +814,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             guard response == .OK, let url = panel.url else { return }
             do {
                 self?.draft = try SettingsSnapshot.read(from: url)
+                self?.applyLive()
             } catch {
                 self?.showFileError(tr("Nastavení se nepodařilo načíst."), error, after: panel)
             }

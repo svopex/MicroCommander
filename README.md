@@ -77,7 +77,7 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
 - **Nastavení** ve stylu Konfigurace Salamandera: panely (i písmo panelu), barevná schémata (macOS,
   Open Salamander, Windows Explorer, Norton Commander, DOS Navigator), lišta mezi
   panely, všechny klávesové zkratky, uložení do souboru JSON a načtení z něj
-  (i s FTP/SFTP servery, sdílenými složkami a nabídkou disků, hesla na přání).
+  (i s FTP/SFTP servery, sdílenými složkami a nabídkou disků, hesla na přání); volby se projeví hned, Zrušit je vrátí.
 - **Dialogy ve stylu Salamandera** ovladatelné z klávesnice (Tab přes všechny prvky,
   Enter, Escape); systémové zůstávají jen dialogy výběru souboru.
 - **O aplikaci:** verze, sestavení a systém (Kopírovat informace), odkazy na web,
