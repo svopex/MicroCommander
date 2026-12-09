@@ -46,6 +46,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Položku „{}“ nelze přenést do sebe sama.", "Item “{}” cannot be transferred into itself."),
     ("Heslo pro šifrovaný archiv nesmí být prázdné.", "The password for an encrypted archive must not be empty."),
     ("Archiv 7z nejde vytvořit ({}).", "Cannot create the 7z archive ({})."),
+    ("Soubor se během balení zkrátil – archiv by byl poškozený.", "The file got shorter while packing – the archive would be damaged."),
+    ("Soubor gzip nejde přečíst ({}).", "Cannot read the gzip file ({})."),
     // Archivy 7z a RAR (sevenzfs.rs, rarfs.rs, pump.rs)
     ("Archiv 7z nejde přečíst ({}).", "Cannot read the 7z archive ({})."),
     ("Archiv nejde přečíst (dekodér skončil).", "Cannot read the archive (the decoder stopped)."),

@@ -48,7 +48,7 @@ pub fn probe_tar_format(path: &Path) -> SalResult<Option<TarFormat>> {
     let mut file = File::open(path)?;
     let mut head = [0u8; TAR_BLOCK as usize];
     let read = read_up_to(&mut file, &mut head)?;
-    if read >= 2 && head[0] == 0x1f && head[1] == 0x8b {
+    if head[..read].starts_with(&crate::gzfs::GZIP_MAGIC) {
         // GZIP magické bajty: rozbalíme první blok a ověříme TAR hlavičku.
         // Poškozený gzip stream znamená, že jako archiv otevřít nejde.
         file.seek(SeekFrom::Start(0))?;

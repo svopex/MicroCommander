@@ -93,7 +93,7 @@
   "Počet bloků:": "Total blocks:",
   "Pravá závorka ')'": "Right parenthesis ')'",
   "Procházet…": "Browse…",
-  "Prohledá i obsah archivů ZIP, TAR, TAR.GZ, 7z a RAR (soubory .zip, .jar, .tar, .tgz, .tar.gz, .7z, .rar). Zaheslované soubory se při hledání v obsahu přeskočí, archivy se šifrovanými jmény souborů a archiv v archivu se neotevírají.": "Also searches the contents of ZIP, TAR, TAR.GZ, 7z and RAR archives (.zip, .jar, .tar, .tgz, .tar.gz, .7z, .rar files). Password-protected files are skipped when searching contents; archives with encrypted file names and archives inside archives are not opened.",
+  "Prohledá i obsah archivů ZIP, TAR, TAR.GZ, GZ, 7z a RAR (soubory .zip, .jar, .tar, .tgz, .gz, .7z, .rar). Zaheslované soubory se při hledání v obsahu přeskočí, archivy se šifrovanými jmény souborů a archiv v archivu se neotevírají.": "Also searches the contents of ZIP, TAR, TAR.GZ, GZ, 7z and RAR archives (.zip, .jar, .tar, .tgz, .gz, .7z, .rar files). Password-protected files are skipped when searching contents; archives with encrypted file names and archives inside archives are not opened.",
   "Prázdný řetězec zde není povolen.": "An empty string is not allowed here.",
   "Přesouvám do koše…": "Moving to Trash…",
   "Přidat": "Add",

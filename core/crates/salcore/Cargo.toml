@@ -13,8 +13,11 @@ crate-type = ["rlib", "cdylib"]
 # Archivy ZIP: čtení i vytváření, komprese deflate (pure Rust backend),
 # šifrování AES-128/192/256 (WinZip AE-1/AE-2) i starší ZipCrypto.
 zip = { version = "4", default-features = false, features = ["deflate", "time", "aes-crypto"] }
-# Dekomprese gzip pro .tar.gz (TAR čte vlastní parser v tarfs.rs).
+# Komprese a dekomprese gzip: .tar.gz, samostatný .gz (TAR čte vlastní parser v tarfs.rs).
 flate2 = "1"
+# Vytváření archivů TAR / TAR.GZ (⌥F5) a testovacích TAR archivů; bez
+# rozšířených atributů (xattr) – balí se jen data, práva a časy.
+tar = { version = "0.4", default-features = false }
 # Archivy 7z (čistý Rust): čtení i vytváření, LZMA/LZMA2, PPMd, BZip2, Deflate,
 # šifrování AES-256 obsahu i hlaviček (jména souborů). Bez Zstd/Brotli/LZ4
 # (C knihovny nebo vzácné metody 7-Zip forků).
@@ -32,6 +35,3 @@ libc = "0.2"
 # Hledání v obsahu souborů (text, HEX, celá slova, regulární výrazy) nad bajty.
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 
-[dev-dependencies]
-# Vytváření testovacích TAR archivů (čtení dělá vlastní parser).
-tar = "0.4"

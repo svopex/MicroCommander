@@ -614,6 +614,9 @@ final class UISelfTest {
             formatPopup?.selectItem(at: PackFormat.sevenZip.rawValue)
             if let formatPopup { formatPopup.sendAction(formatPopup.action, to: formatPopup.target) }
             self.check(field.stringValue == self.root + "/dst/pk.7z", "⌥F5: formát 7z změní příponu cesty (\(field.stringValue))")
+            formatPopup?.selectItem(at: PackFormat.tarGz.rawValue)
+            if let formatPopup { formatPopup.sendAction(formatPopup.action, to: formatPopup.target) }
+            self.check(field.stringValue == self.root + "/dst/pk.tar.gz", "⌥F5: formát TAR.GZ změní příponu cesty (\(field.stringValue))")
             field.stringValue = self.root + "/dst/pk.zip"
             NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
             self.check(options.format == .zip, "⌥F5: přípona .zip v cestě přepne formát na ZIP")

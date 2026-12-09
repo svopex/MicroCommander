@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // End-to-end smoke test FFI vrstvy: projde open_local → list → copy
-// (local→local) → move → mkdir → rename → delete → find → pack ZIP a 7z a ověří výsledky.
+// (local→local) → move → mkdir → rename → delete → find → pack ZIP, 7z a TAR a ověří výsledky.
 // Spustí se přes `make smoke`; nevyžaduje GUI, ověřuje vazbu Swift↔Rust jádro.
 
 import Foundation
@@ -297,6 +297,43 @@ func run() throws {
         process.waitUntilExit()
         let content = try? String(contentsOfFile: external + "/pod/b.txt", encoding: .utf8)
         expect(process.terminationStatus == 0 && content == "obsah b", "bsdtar (libarchive) rozbalil 7z z jádra")
+    }
+
+    // TAR a TAR.GZ přes FFI: balení jádrem, rozbalení nezávislým bsdtar
+    // (TAR.GZ i přečtení zpět jádrem jako archiv).
+    for (fileName, gzip) in [("balik.tar", false), ("balik.tar.gz", true)] {
+        let tarPath = base + "/" + fileName
+        try corePackTar(src: src, srcDir: "/", names: ["a.txt", "pod"], dest: tarPath, gzip: gzip, state: state)
+        expect(probeArchive(path: tarPath) == SAL_VFS_TAR, "probe rozpoznal \(fileName)")
+        let external = base + "/bsdtar-" + fileName
+        try FileManager.default.createDirectory(atPath: external, withIntermediateDirectories: true)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
+        process.arguments = ["-xf", tarPath, "-C", external]
+        try process.run()
+        process.waitUntilExit()
+        let content = try? String(contentsOfFile: external + "/pod/b.txt", encoding: .utf8)
+        expect(process.terminationStatus == 0 && content == "obsah b", "bsdtar rozbalil \(fileName) z jádra")
+    }
+    // Samostatný gzip (bez TAR): archiv s jedinou položkou bez přípony .gz.
+    let gzPath = base + "/zprava.txt.gz"
+    let gzip = Process()
+    gzip.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
+    gzip.arguments = ["-k", "-c", srcDir + "/a.txt"]
+    FileManager.default.createFile(atPath: gzPath, contents: nil)
+    gzip.standardOutput = FileHandle(forWritingAtPath: gzPath)
+    try gzip.run()
+    gzip.waitUntilExit()
+    expect(probeArchive(path: gzPath) == SAL_VFS_GZ, "probe rozpoznal samostatný gzip")
+    if let gzVfs = try Vfs.openArchiveChecked(path: gzPath) {
+        let gzItems = try gzVfs.list("/")
+        expect(gzItems.map(\.name) == ["a.txt"] && gzItems.first?.size == 7, "gzip má jedinou položku a.txt (jméno z hlavičky)")
+        let gzOut = base + "/gz-out"
+        try FileManager.default.createDirectory(atPath: gzOut, withIntermediateDirectories: true)
+        try coreCopy(src: gzVfs, srcDir: "/", names: ["a.txt"], dst: disk, dstDir: gzOut, overwrite: .overwrite, state: ProgressState())
+        expect((try? String(contentsOfFile: gzOut + "/a.txt", encoding: .utf8)) == "obsah a", "obsah rozbaleného gzip odpovídá")
+    } else {
+        expect(false, "samostatný gzip jde otevřít jako archiv")
     }
 
     // SFTP přes FFI proti dočasnému sshd (jen když ho spustil tests/sftp_test.sh).

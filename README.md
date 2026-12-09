@@ -48,15 +48,15 @@ nekompatibilní změny (např. formátu nastavení) první; do 1.0.0 nejsou form
   Jméno/Přípona/Velikost/Datum/Čas/Atr, kurzor oddělený od označení, informační řádek;
   režimy Stručný, Podrobný, Ikony, Miniatury, Dlaždice a Typy, skryté soubory,
   rychlé hledání psaním, historie, automatické obnovení po změně zvenku, víc oken.
-- **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ/7z/RAR (jen čtení,
+- **Virtuální souborové systémy:** lokální disk, archivy ZIP/TAR/TAR.GZ/7z/RAR a samostatný .gz (jen čtení,
   i zaheslované ZIP AES/ZipCrypto, 7z a RAR AES i se šifrovanými jmény – heslo se zadá
   už při vstupu, RAR i vícedílné; odznak „C“ za jménem ZIPu či položky: červený =
   ZipCrypto nebo jen část šifrovaná, zelený = AES, šedý přeškrtnutý = bez hesla,
   oranžový „!“ = ZIP nejde přečíst; klik vysvětlí), FTP a SFTP (heslo, soubor s klíčem, ssh-agent),
   sdílené složky sítě Windows (SMB, připojené do `/Volumes`); kopie, přesun a mazání mezi libovolnou dvojicí.
 - **Operace:** kopírování a přesun s dialogem cíle, mazání do koše i trvalé,
-  přejmenování v panelu, Duplikovat, Zabalit (⌥F5: výchozí ZIP, i AES-256; nebo 7z s AES-256
-  a šifrovanými jmény – formát přepne i přípona v cestě), rozbalení, Změnit
+  přejmenování v panelu, Duplikovat, Zabalit (⌥F5: výchozí ZIP, i AES-256; 7z s AES-256
+  a šifrovanými jmény; TAR, TAR.GZ – formát přepne i přípona v cestě), rozbalení, Změnit
   atributy, Oprávnění, Vlastnosti, Obsazené místo, Informace o jednotce, Porovnat adresáře.
 - **Hledání:** nemodální okno podle Salamandera – masky (`*`, `?`, `#`, `;`, `|`),
   obsah souborů (text, HEX, regulární výraz), atributy, velikost, datum, hledání
@@ -148,7 +148,7 @@ core/  salcore (Rust)    – veškerá logika: VFS, operace, hledání, archivy,
 - **Jádro** (`core/crates/salcore`): trait `Vfs` (`local.rs`, `zipfs.rs`, `tarfs.rs`,
   `sevenzfs.rs` a `rarfs.rs` s dekodérem ve vlákně přes `pump.rs`, `ftp.rs` s poolem
   spojení, `sftp.rs`), operace mezi VFS po 256 KiB s průběhem a zrušením (`ops.rs`), masky
-  (`mask.rs`), hledání (`find.rs`), balení ZIP a 7z (`pack.rs`), překlady hlášek (`i18n.rs`)
+  (`mask.rs`), hledání (`find.rs`), balení ZIP, 7z a TAR (`pack.rs`), gzip (`gzfs.rs`), hlášky (`i18n.rs`)
   a C ABI (`ffi.rs`, panika se zachytí). 7z: crate `sevenz-rust2`, RAR: `rar-rs` (čistý Rust).
 - **UI** (`app/Sources`): `Core.swift` obálka C ABI, `Panel*.swift` a `FileGridView.swift`
   panely, `WindowController.swift` okno a příkazy, `Dialogs.swift` dialogy a nabídka
@@ -192,7 +192,7 @@ assety přes `../site/`) s obsahem 1:1, přepínačem CS / EN a motivu (`site/th
 
 ## Omezení
 
-- bez pluginů; archivy jen pro čtení (nové ZIP a 7z přes ⌥F5), RAR nejde vytvářet;
+- bez pluginů; archivy jen pro čtení (nové ZIP, 7z, TAR a TAR.GZ přes ⌥F5), RAR nejde vytvářet;
   ZIP, který nejde přečíst (např. nad 4 GB bez ZIP64), Enter nabídne rozbalit přes `ditto`
 - soubor z archivu či FTP se pro F3/Enter rozbalí do dočasného adresáře; F4 jen lokálně
 - koš jen na lokálních discích, které ho mají; jinde je mazání trvalé

@@ -27,6 +27,7 @@ let SAL_VFS_FTP: Int32 = 4
 let SAL_VFS_SFTP: Int32 = 5
 let SAL_VFS_7Z: Int32 = 6
 let SAL_VFS_RAR: Int32 = 7
+let SAL_VFS_GZ: Int32 = 8
 let SAL_FLAG_DIR: UInt32 = 1
 let SAL_FLAG_LINK: UInt32 = 2
 let SAL_FLAG_HIDDEN: UInt32 = 4
@@ -297,8 +298,8 @@ final class Vfs {
     /// Druh VFS (pro rozhodování UI – např. zakázání zápisu do archivu).
     var kind: Int32 { sal_vfs_kind(ptr) }
 
-    /// Je to archiv otevřený ze souboru (ZIP, TAR, 7z, RAR)?
-    var isArchive: Bool { [SAL_VFS_ZIP, SAL_VFS_TAR, SAL_VFS_7Z, SAL_VFS_RAR].contains(kind) }
+    /// Je to archiv otevřený ze souboru (ZIP, TAR, 7z, RAR, samostatný gzip)?
+    var isArchive: Bool { [SAL_VFS_ZIP, SAL_VFS_TAR, SAL_VFS_7Z, SAL_VFS_RAR, SAL_VFS_GZ].contains(kind) }
 
     /// Podporuje zápis (archivy ne).
     var writable: Bool { sal_vfs_writable(ptr) != 0 }
@@ -722,6 +723,27 @@ func corePack7z(src: Vfs, srcDir: String, names: [String], dest: String,
     guard code == SAL_OK else { throw CoreError.code(code, String(cString: err)) }
 }
 
+/// Vytvoření archivu TAR nebo TAR.GZ z položek libovolného VFS (bez šifrování).
+/// - Parameters:
+///   - src, srcDir, names: zdrojové VFS, adresář a jména vybraných položek
+///   - dest: cílový archiv na lokálním disku
+///   - gzip: komprimovat gzipem (.tar.gz)
+///   - state: průběh a zrušení
+func corePackTar(src: Vfs, srcDir: String, names: [String], dest: String, gzip: Bool, state: ProgressState) throws {
+    var err = [CChar](repeating: 0, count: 1024)
+    var progress = makeProgress(state)
+    let code = srcDir.withCString { srcDirC in
+        dest.withCString { destC in
+            withNameArray(names) { namesPtr, count in
+                withUnsafePointer(to: &progress) { progressPtr in
+                    sal_pack_tar(src.ptr, srcDirC, namesPtr, count, destC, gzip ? 1 : 0, progressPtr, &err, 1024)
+                }
+            }
+        }
+    }
+    guard code == SAL_OK else { throw CoreError.code(code, String(cString: err)) }
+}
+
 /// Výsledek hledání – jedna položka.
 struct FindResult {
     /// Archiv, ve kterém položka leží (cesta ve prohledávaném VFS); nil =
@@ -781,7 +803,7 @@ struct FindSpec {
     var mask: String
     /// Včetně podadresářů.
     var subdirs: Bool
-    /// Prohledat i archivy na lokálním disku (ZIP, TAR, TAR.GZ, 7z, RAR podle přípony).
+    /// Prohledat i archivy na lokálním disku (ZIP, TAR, TAR.GZ, GZ, 7z, RAR podle přípony).
     var archives = false
     /// Hledaný obsah (nil = bez hledání v souboru); u HEX režimu už bajty.
     var content: [UInt8]?
@@ -894,7 +916,7 @@ func coreMaskSelect(mask: String, names: [String]) throws -> [Bool] {
 }
 
 /// Detekce archivu podle obsahu souboru (pro otevírání Enterem).
-/// Vrací SAL_VFS_ZIP / SAL_VFS_TAR / SAL_VFS_7Z / SAL_VFS_RAR / 0.
+/// Vrací SAL_VFS_ZIP / SAL_VFS_TAR / SAL_VFS_7Z / SAL_VFS_RAR / SAL_VFS_GZ / 0.
 func probeArchive(path: String) -> Int32 {
     path.withCString { sal_probe_archive($0) }
 }

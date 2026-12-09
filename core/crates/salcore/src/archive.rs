@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Open Samandarin Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Společné pomůcky archivních VFS (ZIP, TAR, 7z, RAR).
+//! Společné pomůcky archivních VFS (ZIP, TAR, 7z, RAR, samostatný gzip).
 //!
-//! Všechny archivy si při otevření sestaví index položek setříděný podle
-//! kanonického jména uvnitř archivu (`pod/b.txt`). Výpis adresáře, test
+//! Archivy s více položkami (ZIP, TAR, 7z, RAR) si při otevření sestaví
+//! index položek setříděný podle kanonického jména uvnitř archivu (`pod/b.txt`). Výpis adresáře, test
 //! existence i test adresáře se pak řeší jen nad indexem – bez čtení archivu.
 //! Adresář nemusí mít v archivu vlastní záznam: stačí, že pod ním leží
 //! nějaká položka (implikovaný adresář).
@@ -17,6 +17,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use crate::error::{SalError, SalResult};
+use crate::gzfs::{GzipFs, GZIP_MAGIC};
 use crate::rarfs::RarFs;
 use crate::sevenzfs::SevenZipFs;
 use crate::tarfs::{probe_tar_format, TarFs};
@@ -27,7 +28,7 @@ use crate::zipfs::ZipFs;
 /// (formát se pak ověří podle obsahu, viz `open_archive`). Jen podle přípony,
 /// aby se kvůli detekci nemusel otevírat každý soubor na disku. Nový formát
 /// archivu patří sem i do `probe_archive`.
-const ARCHIVE_EXTENSIONS: [&str; 7] = [".zip", ".jar", ".tar", ".tgz", ".tar.gz", ".7z", ".rar"];
+const ARCHIVE_EXTENSIONS: [&str; 7] = [".zip", ".jar", ".tar", ".tgz", ".gz", ".7z", ".rar"];
 
 /// Magické bajty na začátku souboru 7z.
 const SEVEN_ZIP_SIGNATURE: [u8; 6] = [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
@@ -44,12 +45,12 @@ pub(crate) fn is_archive_name(name: &str) -> bool {
 }
 
 /// Pozná archiv podle obsahu souboru: ZIP podle magických bajtů `PK\x03\x04`,
-/// 7z a RAR podle podpisu na začátku, TAR / TAR.GZ podle hlavičky (samostatný
-/// gzip bez TAR uvnitř archiv není). Nečitelný soubor a cokoli jiného = `None`.
+/// 7z a RAR podle podpisu na začátku, TAR / TAR.GZ podle hlavičky, gzip bez
+/// TAR uvnitř jako samostatný gzip. Nečitelný soubor a cokoli jiného = `None`.
 pub(crate) fn probe_archive(path: &Path) -> Option<VfsKind> {
+    // Krátký soubor přečte jen svou délku – podpis se pak nenajde.
+    let mut head = Vec::with_capacity(8);
     if let Ok(file) = File::open(path) {
-        // Krátký soubor přečte jen svou délku – podpis se pak nenajde.
-        let mut head = Vec::with_capacity(8);
         let _ = file.take(8).read_to_end(&mut head);
         if head.starts_with(&[0x50, 0x4B, 0x03, 0x04]) {
             return Some(VfsKind::Zip);
@@ -64,7 +65,8 @@ pub(crate) fn probe_archive(path: &Path) -> Option<VfsKind> {
     }
     match probe_tar_format(path) {
         Ok(Some(_)) => Some(VfsKind::Tar),
-        _ => None,
+        // Gzip, který TAR neobsahuje, je samostatný komprimovaný soubor.
+        _ => head.starts_with(&GZIP_MAGIC).then_some(VfsKind::Gzip),
     }
 }
 
@@ -84,6 +86,7 @@ pub(crate) fn open_archive_with_password(path: &Path, password: Option<&str>) ->
         Some(VfsKind::Tar) => Box::new(TarFs::open(path)?),
         Some(VfsKind::SevenZip) => Box::new(SevenZipFs::open(path, password)?),
         Some(VfsKind::Rar) => Box::new(RarFs::open(path, password)?),
+        Some(VfsKind::Gzip) => Box::new(GzipFs::open(path)?),
         _ => return Ok(None),
     };
     // ZIP heslo při otevření nepotřebuje – dostane ho pro čtení šifrovaných

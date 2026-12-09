@@ -14,12 +14,16 @@
 //!
 //! 7z: komprese LZMA2 po solidních blocích, šifrování AES-256 obsahu
 //! a volitelně i hlaviček (jména souborů bez hesla nejsou vidět).
+//!
+//! TAR / TAR.GZ: bez šifrování, s unixovými právy a časy; TAR.GZ komprimuje
+//! celý archiv gzipem.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
+use flate2::write::GzEncoder;
 use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, NtTime, Password, SourceReader};
 use zip::unstable::write::FileOptionsExt;
@@ -156,6 +160,35 @@ fn pack_stats(entries: &[PackEntry], bytes: u64) -> TransferStats {
     TransferStats { files: entries.len() as u64 - dirs, dirs, bytes, skipped: 0 }
 }
 
+/// Začátek balení: projde vybrané položky a ohlásí nulový průběh.
+/// - Returns: položky k zabalení a celková velikost pro průběh (0 = neznámá)
+fn begin_pack(
+    src: &dyn Vfs,
+    src_dir: &str,
+    names: &[&str],
+    progress: &mut dyn ProgressCallback,
+) -> SalResult<(Vec<PackEntry>, u64)> {
+    let entries = collect_entries(src, src_dir, names)?;
+    let total_bytes = total_size(src, &entries);
+    if !progress.on_progress(0, total_bytes) {
+        return Err(SalError::Cancelled);
+    }
+    Ok((entries, total_bytes))
+}
+
+/// Nový bufferovaný výstupní soubor archivu (existující se přepíše).
+fn create_output(dest: &Path) -> SalResult<BufWriter<std::fs::File>> {
+    Ok(BufWriter::with_capacity(OUTPUT_BUFFER_SIZE, std::fs::File::create(dest)?))
+}
+
+/// Konec balení: zbytek bufferu na disk (chyba zápisu, např. plný disk, se
+/// nesmí ztratit při zahození), závěrečný průběh a statistika.
+fn finish_pack(output: BufWriter<std::fs::File>, progress: &mut PackProgress<'_>, entries: &[PackEntry]) -> SalResult<TransferStats> {
+    output.into_inner().map_err(|error| SalError::from(error.into_error()))?;
+    progress.progress.on_progress(progress.total_bytes, progress.total_bytes);
+    Ok(pack_stats(entries, progress.transferred))
+}
+
 /// Zabalí vybrané položky z `src_dir` do nového ZIP archivu se zvoleným
 /// šifrováním. Existující cílový soubor se přepíše, adresáře se zabalí
 /// včetně obsahu. Prázdné heslo u AES/ZipCrypto je chyba (archiv by byl
@@ -176,11 +209,7 @@ pub fn pack_zip(
         _ => {}
     }
 
-    let entries = collect_entries(src, src_dir, names)?;
-    let total_bytes = total_size(src, &entries);
-    if !progress.on_progress(0, total_bytes) {
-        return Err(SalError::Cancelled);
-    }
+    let (entries, total_bytes) = begin_pack(src, src_dir, names, progress)?;
 
     let file = std::fs::File::create(dest)?;
     let mut writer = ZipWriter::new(file);
@@ -234,13 +263,35 @@ fn seven_zip_write_error(error: sevenz_rust2::Error) -> SalError {
     crate::sevenzfs::file_error(error).unwrap_or_else(|| SalError::Io(crate::i18n::trf("Archiv 7z nejde vytvořit ({}).", &[&detail])))
 }
 
-/// Průběh balení 7z sdílený čtecími adaptéry souborů.
-struct SevenZipProgress<'a> {
+/// Průběh balení sdílený čtecími adaptéry souborů (7z, TAR).
+struct PackProgress<'a> {
     progress: &'a mut dyn ProgressCallback,
     total_bytes: u64,
     transferred: u64,
     /// Kolik bajtů bylo naposledy nahlášeno (průběh se hlásí po větších krocích).
     reported: u64,
+}
+
+impl<'a> PackProgress<'a> {
+    /// - Parameters:
+    ///   - progress: zpětné volání průběhu a zrušení
+    ///   - total_bytes: celková velikost (0 = neznámá)
+    fn new(progress: &'a mut dyn ProgressCallback, total_bytes: u64) -> Self {
+        PackProgress { progress, total_bytes, transferred: 0, reported: 0 }
+    }
+
+    /// Započte přečtené bajty a po krocích velikosti bufferu ohlásí průběh.
+    /// Zrušení uživatelem vrací jako io::Error s `SalError::Cancelled` uvnitř.
+    fn advance(&mut self, read: usize) -> io::Result<()> {
+        self.transferred += read as u64;
+        if self.transferred - self.reported >= PACK_BUFFER_SIZE as u64 {
+            self.reported = self.transferred;
+            if !self.progress.on_progress(self.transferred, self.total_bytes) {
+                return Err(io::Error::other(SalError::Cancelled));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Stav zdrojového souboru čteného pro blok 7z.
@@ -262,7 +313,7 @@ struct LazySourceReader<'a, 'p> {
     src: &'a dyn Vfs,
     path: &'a str,
     state: SourceState,
-    progress: &'a RefCell<SevenZipProgress<'p>>,
+    progress: &'a RefCell<PackProgress<'p>>,
 }
 
 impl Read for LazySourceReader<'_, '_> {
@@ -280,16 +331,7 @@ impl Read for LazySourceReader<'_, '_> {
             self.state = SourceState::Done;
             return Ok(0);
         }
-        // Průběh po krocích velikosti bufferu; false = uživatel operaci zrušil.
-        let mut progress = self.progress.borrow_mut();
-        progress.transferred += read as u64;
-        if progress.transferred - progress.reported >= PACK_BUFFER_SIZE as u64 {
-            progress.reported = progress.transferred;
-            let (done, total) = (progress.transferred, progress.total_bytes);
-            if !progress.progress.on_progress(done, total) {
-                return Err(io::Error::other(SalError::Cancelled));
-            }
-        }
+        self.progress.borrow_mut().advance(read)?;
         Ok(read)
     }
 }
@@ -374,19 +416,14 @@ pub fn pack_7z(
     if password.is_some_and(str::is_empty) {
         return Err(empty_password_error());
     }
-    let entries = collect_entries(src, src_dir, names)?;
-    let total_bytes = total_size(src, &entries);
-    if !progress.on_progress(0, total_bytes) {
-        return Err(SalError::Cancelled);
-    }
+    let (entries, total_bytes) = begin_pack(src, src_dir, names, progress)?;
 
     // Výstup přes buffer: šifrování AES v knihovně zapisuje po 16bajtových
     // blocích, bez bufferu by to byl jeden zápis do souboru na každý blok.
-    let output = BufWriter::with_capacity(OUTPUT_BUFFER_SIZE, std::fs::File::create(dest)?);
-    let mut writer = ArchiveWriter::new(output).map_err(seven_zip_write_error)?;
+    let mut writer = ArchiveWriter::new(create_output(dest)?).map_err(seven_zip_write_error)?;
     writer.set_content_methods(seven_zip_methods(password));
     writer.set_encrypt_header(encrypt_names && password.is_some());
-    let state = RefCell::new(SevenZipProgress { progress, total_bytes, transferred: 0, reported: 0 });
+    let state = RefCell::new(PackProgress::new(progress, total_bytes));
 
     // Adresáře a prázdné soubory nenesou data – položky bez bloku; soubory
     // s daty jdou po solidních blocích (pořadí průchodu, blok do limitu velikosti).
@@ -418,12 +455,112 @@ pub fn pack_7z(
     }
 
     let output = writer.finish()?;
-    // Zbytek bufferu na disk; chyba zápisu (plný disk) se nesmí ztratit při zahození.
-    output.into_inner().map_err(|error| SalError::from(error.into_error()))?;
-    let state = state.into_inner();
-    let transferred = state.transferred;
-    state.progress.on_progress(total_bytes, total_bytes);
-    Ok(pack_stats(&entries, transferred))
+    finish_pack(output, &mut state.into_inner(), &entries)
+}
+
+/// Čtení souboru zdroje do archivu TAR: přesně `remaining` bajtů podle
+/// hlavičky (velikost se zapisuje předem). Soubor, který mezitím zkrátil,
+/// je chyba – archiv by jinak byl poškozený; delší se ořízne. Zdroj se čte
+/// po velkých blocích do bufferu sdíleného všemi soubory (knihovna TAR si
+/// data bere po 8 KiB).
+struct TarSourceReader<'a, 'p> {
+    stream: Box<dyn VfsReadStream>,
+    remaining: u64,
+    buffer: &'a mut [u8],
+    /// Nepřevzatá data v bufferu: `buffer[start..end]`.
+    start: usize,
+    end: usize,
+    progress: &'a mut PackProgress<'p>,
+}
+
+impl Read for TarSourceReader<'_, '_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        // Prázdný buffer: další blok ze zdroje (nejvýš zbytek podle hlavičky).
+        if self.start == self.end {
+            if self.remaining == 0 {
+                return Ok(0);
+            }
+            let want = self.buffer.len().min(self.remaining as usize);
+            let read = self.stream.read(&mut self.buffer[..want])?;
+            if read == 0 {
+                return Err(io::Error::other(SalError::Io(crate::i18n::tr(
+                    "Soubor se během balení zkrátil – archiv by byl poškozený.",
+                ))));
+            }
+            self.remaining -= read as u64;
+            self.progress.advance(read)?;
+            (self.start, self.end) = (0, read);
+        }
+        let count = buf.len().min(self.end - self.start);
+        buf[..count].copy_from_slice(&self.buffer[self.start..self.start + count]);
+        self.start += count;
+        Ok(count)
+    }
+}
+
+/// Zapíše položky do archivu TAR nad výstupem `output` a vrátí výstup
+/// (volající dokončí kompresi a zápis na disk).
+///
+/// Parametry:
+/// - `output` – výstup archivu (soubor, nebo gzip nad ním),
+/// - `src`, `entries` – zdrojové VFS a položky k zabalení,
+/// - `progress` – průběh a zrušení.
+fn write_tar<W: Write>(output: W, src: &dyn Vfs, entries: &[PackEntry], progress: &mut PackProgress<'_>) -> SalResult<W> {
+    let mut builder = tar::Builder::new(output);
+    let mut buffer = vec![0u8; PACK_BUFFER_SIZE];
+    for entry in entries {
+        // Hlavička GNU (dlouhá jména zapíše knihovna rozšířeným záznamem);
+        // práva a čas změny ze zdroje, vlastník se neukládá.
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(unix_mode(src, entry) & 0o7777);
+        header.set_mtime(entry.mtime.max(0) as u64);
+        if entry.is_dir {
+            header.set_entry_type(tar::EntryType::Directory);
+            header.set_size(0);
+            builder.append_data(&mut header, format!("{}/", entry.entry_name), io::empty())?;
+            continue;
+        }
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_size(entry.size);
+        let reader = TarSourceReader {
+            stream: src.open_read(&entry.src_path)?,
+            remaining: entry.size,
+            buffer: &mut buffer,
+            start: 0,
+            end: 0,
+            progress: &mut *progress,
+        };
+        builder.append_data(&mut header, &entry.entry_name, reader)?;
+    }
+    Ok(builder.into_inner()?)
+}
+
+/// Zabalí vybrané položky z `src_dir` do nového archivu TAR, volitelně
+/// komprimovaného gzipem (TAR.GZ). Existující cílový soubor se přepíše.
+///
+/// Parametry:
+/// - `src`, `src_dir`, `names` – zdrojové VFS, adresář a jména vybraných položek,
+/// - `dest` – cílový archiv na lokálním disku,
+/// - `gzip` – komprimovat gzipem (.tar.gz),
+/// - `progress` – průběh a zrušení.
+pub fn pack_tar(
+    src: &dyn Vfs,
+    src_dir: &str,
+    names: &[&str],
+    dest: &Path,
+    gzip: bool,
+    progress: &mut dyn ProgressCallback,
+) -> SalResult<TransferStats> {
+    let (entries, total_bytes) = begin_pack(src, src_dir, names, progress)?;
+    let mut state = PackProgress::new(progress, total_bytes);
+    let output = create_output(dest)?;
+    // Gzip se dokončí (patička s kontrolním součtem) dřív, než se vyprázdní buffer.
+    let output = if gzip {
+        write_tar(GzEncoder::new(output, flate2::Compression::default()), src, &entries, &mut state)?.finish()?
+    } else {
+        write_tar(output, src, &entries, &mut state)?
+    };
+    finish_pack(output, &mut state, &entries)
 }
 
 #[cfg(test)]
@@ -511,6 +648,23 @@ mod tests {
         assert_eq!(read_all(&zip, "/a.txt").unwrap_err(), SalError::PasswordRequired);
         zip.set_password(Some("stare"));
         assert_eq!(read_all(&zip, "/a.txt").unwrap(), "obsah a");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn test_pack_tar_and_tar_gz_roundtrip() {
+        let base = prepare_source("tar");
+        let src = LocalFs::new(None).unwrap();
+        let src_dir = base.join("src").to_string_lossy().to_string();
+        for (file_name, gzip) in [("out.tar", false), ("out.tar.gz", true)] {
+            let dest = base.join(file_name);
+            let stats = pack_tar(&src, &src_dir, &["a.txt", "pod"], &dest, gzip, &mut NoProgress).unwrap();
+            assert_eq!((stats.files, stats.dirs, stats.bytes), (2, 1, 20));
+            // Archiv přečte vlastní parser TAR (i s gzipem) se strukturou adresářů.
+            let tar = crate::tarfs::TarFs::open(&dest).unwrap();
+            assert_eq!(read_all(&tar, "/pod/b.txt").unwrap(), "tajny obsah b");
+            assert!(tar.is_dir("/pod").unwrap());
+        }
         fs::remove_dir_all(&base).unwrap();
     }
 

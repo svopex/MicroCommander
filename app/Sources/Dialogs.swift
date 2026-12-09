@@ -1034,31 +1034,72 @@ final class RevealablePasswordField: NSView {
     }
 }
 
-/// Formát vytvářeného archivu (⌥F5).
-enum PackFormat: Int {
+/// Formát vytvářeného archivu (⌥F5); hodnota = pořadí v popupu Formát.
+enum PackFormat: Int, CaseIterable {
     case zip = 0
     case sevenZip = 1
+    case tar = 2
+    case tarGz = 3
 
-    /// Přípona souboru archivu (bez tečky).
-    var fileExtension: String { self == .zip ? "zip" : "7z" }
+    /// Název v popupu Formát.
+    var title: String {
+        switch self {
+        case .zip: return "ZIP"
+        case .sevenZip: return "7z"
+        case .tar: return "TAR"
+        case .tarGz: return "TAR.GZ"
+        }
+    }
+
+    /// Přípona souboru archivu (bez úvodní tečky).
+    var fileExtension: String {
+        switch self {
+        case .zip: return "zip"
+        case .sevenZip: return "7z"
+        case .tar: return "tar"
+        case .tarGz: return "tar.gz"
+        }
+    }
+
+    /// Metody šifrování v popupu Šifrování (pořadí = index: 0 bez šifrování,
+    /// 1 AES-256, 2 ZipCrypto); TAR šifrovat neumí.
+    var encryptionTitles: [String] {
+        switch self {
+        case .zip: return [tr("Bez šifrování"), tr("AES-256 (doporučeno)"), tr("ZipCrypto (slabé, kompatibilní)")]
+        case .sevenZip: return [tr("Bez šifrování"), tr("AES-256")]
+        case .tar, .tarGz: return [tr("Bez šifrování")]
+        }
+    }
+
+    /// Umí formát šifrovat heslem (TAR ne)?
+    var supportsEncryption: Bool { encryptionTitles.count > 1 }
+
+    /// Rozpoznávané přípony cesty (delší dřív, aby .tar.gz nebylo .gz/.tar).
+    private static let suffixes: [(suffix: String, format: PackFormat)] =
+        [(".tar.gz", .tarGz), (".tgz", .tarGz), (".tar", .tar), (".zip", .zip), (".7z", .sevenZip)]
+
+    /// Přípona archivu na konci cesty a její formát (bez ohledu na velikost
+    /// písmen); nil = cesta žádnou příponou archivu nekončí.
+    /// - Parameter path: cesta nebo jméno souboru
+    static func suffix(of path: String) -> (suffix: String, format: PackFormat)? {
+        let lower = path.lowercased()
+        return suffixes.first { lower.hasSuffix($0.suffix) && lower.count > $0.suffix.count }
+    }
 
     /// Formát podle přípony cesty; nil = přípona žádnému formátu neodpovídá.
     /// - Parameter path: cesta nebo jméno souboru
     static func from(path: String) -> PackFormat? {
-        switch (path as NSString).pathExtension.lowercased() {
-        case "zip": return .zip
-        case "7z": return .sevenZip
-        default: return nil
-        }
+        suffix(of: path)?.format
     }
 }
 
 /// Volby v dialogu „Zabalit“ (pod polem s cílovou cestou): tlačítko
-/// Procházet…, formát (ZIP / 7z), šifrování (žádné / AES-256 / u ZIPu
-/// i ZipCrypto), heslo a jeho potvrzení (s volbou Zobrazit heslo), u 7z
-/// šifrování jmen souborů a přesun do archivu (po zabalení smazat originály).
-/// Výchozí je vždy ZIP bez šifrování – pro obvyklé balení do ZIPu se nic
-/// nepřenastavuje. Formát přepne i přípona napsaná do cesty (.zip / .7z).
+/// Procházet…, formát (ZIP / 7z / TAR / TAR.GZ), šifrování (žádné / AES-256
+/// / u ZIPu i ZipCrypto; TAR bez šifrování), heslo a jeho potvrzení (s volbou
+/// Zobrazit heslo), u 7z šifrování jmen souborů a přesun do archivu (po
+/// zabalení smazat originály). Výchozí je vždy ZIP bez šifrování – pro obvyklé
+/// balení do ZIPu se nic nepřenastavuje. Formát přepne i přípona napsaná do
+/// cesty (.zip / .7z / .tar / .tar.gz / .tgz).
 /// Všechny prvky jsou dosažitelné Tabem (KeyLoop*/DialogButton).
 final class PackOptionsView: NSView {
     // Popupy a checkbox přesunu jsou v pořadí Tabu vždy (Procházet… →
@@ -1116,7 +1157,7 @@ final class PackOptionsView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 248))
         browseButton.target = self
         browseButton.action = #selector(browseClicked(_:))
-        formatPopup.addItems(withTitles: ["ZIP", "7z"])
+        formatPopup.addItems(withTitles: PackFormat.allCases.map(\.title))
         formatPopup.identifier = PackOptionsView.formatPopupID
         formatPopup.target = self
         formatPopup.action = #selector(formatPopupChanged(_:))
@@ -1195,11 +1236,9 @@ final class PackOptionsView: NSView {
     /// (oříznutou na nabídku formátu – ZipCrypto u 7z se tak změní na AES-256).
     private func fillMethods(selecting index: Int) {
         methodPopup.removeAllItems()
-        if format == .zip {
-            methodPopup.addItems(withTitles: [tr("Bez šifrování"), tr("AES-256 (doporučeno)"), tr("ZipCrypto (slabé, kompatibilní)")])
-        } else {
-            methodPopup.addItems(withTitles: [tr("Bez šifrování"), tr("AES-256")])
-        }
+        methodPopup.addItems(withTitles: format.encryptionTitles)
+        // TAR šifrovat neumí – popup jen ukazuje „Bez šifrování“.
+        methodPopup.isEnabled = format.supportsEncryption
         methodPopup.selectItem(at: min(max(index, 0), methodPopup.numberOfItems - 1))
         methodChanged(nil)
     }
@@ -1229,6 +1268,10 @@ final class PackOptionsView: NSView {
             noteLabel.stringValue = tr("7z AES-256: otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Se šifrovanými jmény není bez hesla vidět ani seznam souborů.")
         case (.sevenZip, _):
             noteLabel.stringValue = tr("7z (LZMA2) komprimuje lépe než ZIP; otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Archiv nebude chráněn heslem.")
+        case (.tar, _):
+            noteLabel.stringValue = tr("TAR spojí soubory bez komprese a bez hesla; zachová unixová práva. Běžný na Linuxu a macOS.")
+        case (.tarGz, _):
+            noteLabel.stringValue = tr("TAR.GZ (TAR komprimovaný gzipem) – běžný na Linuxu a macOS, otevře ho i Archivační utilita. Bez hesla.")
         default:
             noteLabel.stringValue = tr("Archiv nebude chráněn heslem.")
         }

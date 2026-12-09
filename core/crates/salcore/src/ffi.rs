@@ -23,7 +23,7 @@ use crate::find::{find_items, find_items_ex, find_mask_string, ContentMatcher, F
 use crate::local::LocalFs;
 use crate::mask::MaskGroup;
 use crate::ops::{delete_items, transfer_items, OverwriteMode, ProgressCallback};
-use crate::pack::{pack_7z, pack_zip, PackEncryption};
+use crate::pack::{pack_7z, pack_tar, pack_zip, PackEncryption};
 use crate::sftp::{SftpAuth, SftpFs};
 use crate::vfs::{Vfs, VfsItem};
 use crate::zipfs::{EncryptionSummary, ZipFs};
@@ -919,6 +919,48 @@ pub unsafe extern "C" fn sal_zip_probe_encryption(
     }
 }
 
+/// Společné argumenty FFI funkcí balení (zdroj, vybrané položky, cíl, průběh).
+struct PackArgs {
+    src: *mut SalVfs,
+    src_dir: *const c_char,
+    names: *const *const c_char,
+    count: usize,
+    dest: *const c_char,
+    progress: *const SalProgress,
+}
+
+/// Společné jádro FFI funkcí balení: kontrola a převod argumentů, zachycení
+/// paniky a převod výsledku na kód.
+///
+/// Parametry:
+/// - `function_name` – jméno FFI funkce pro hlášku neplatných argumentů,
+/// - `args` – argumenty z C,
+/// - `err`, `err_len` – buffer pro text chyby,
+/// - `pack` – vlastní balení (zdrojové VFS, adresář, jména, cíl, průběh).
+///
+/// # Safety
+/// Ukazatele v `args` jsou NULL nebo platné (viz microcommander.h).
+unsafe fn pack_ffi(
+    function_name: &str,
+    args: PackArgs,
+    err: *mut c_char,
+    err_len: usize,
+    pack: impl FnOnce(&dyn Vfs, &str, &[&str], &Path, &mut dyn ProgressCallback) -> SalResult<crate::ops::TransferStats>,
+) -> i32 {
+    if args.src.is_null() || args.src_dir.is_null() || args.dest.is_null() {
+        write_invalid_args(err, err_len, function_name);
+        return crate::error::SAL_ERR_GENERIC;
+    }
+    let src_dir = CStr::from_ptr(args.src_dir).to_string_lossy().into_owned();
+    let dest = CStr::from_ptr(args.dest).to_string_lossy().into_owned();
+    let name_list = names_from_c(args.names, args.count);
+    let name_refs: Vec<&str> = name_list.iter().map(String::as_str).collect();
+    let mut progress = progress_from_c(args.progress);
+    let src_handle = &*(args.src as *const VfsHandle);
+    let result = catch(|| pack(src_handle.vfs.as_ref(), &src_dir, &name_refs, Path::new(&dest), &mut progress));
+    result_to_code(result.map(|_| ()), err, err_len)
+}
+
 /// # Safety
 /// Viz microcommander.h – vytvoření ZIP, volitelně se šifrováním (AES-256 / ZipCrypto).
 #[no_mangle]
@@ -934,10 +976,6 @@ pub unsafe extern "C" fn sal_pack_zip(
     err: *mut c_char,
     err_len: usize,
 ) -> i32 {
-    if src.is_null() || src_dir.is_null() || dest_zip.is_null() {
-        write_invalid_args(err, err_len, "sal_pack_zip");
-        return crate::error::SAL_ERR_GENERIC;
-    }
     let password_str = opt_string(password).unwrap_or_default();
     // Kód šifrování z hlavičky → varianta jádra (neznámý kód je chyba).
     let mode = match encryption {
@@ -949,23 +987,10 @@ pub unsafe extern "C" fn sal_pack_zip(
             return crate::error::SAL_ERR_GENERIC;
         }
     };
-    let src_dir_str = CStr::from_ptr(src_dir).to_string_lossy().into_owned();
-    let dest_str = CStr::from_ptr(dest_zip).to_string_lossy().into_owned();
-    let name_list = names_from_c(names, count);
-    let name_refs: Vec<&str> = name_list.iter().map(String::as_str).collect();
-    let mut progress_cb = progress_from_c(progress);
-    let src_handle = &*(src as *const VfsHandle);
-    let result = catch(|| {
-        pack_zip(
-            src_handle.vfs.as_ref(),
-            &src_dir_str,
-            &name_refs,
-            Path::new(&dest_str),
-            &mode,
-            &mut progress_cb,
-        )
-    });
-    result_to_code(result.map(|_| ()), err, err_len)
+    let args = PackArgs { src, src_dir, names, count, dest: dest_zip, progress };
+    pack_ffi("sal_pack_zip", args, err, err_len, |vfs, dir, names, dest, progress| {
+        pack_zip(vfs, dir, names, dest, &mode, progress)
+    })
 }
 
 /// # Safety
@@ -983,30 +1008,32 @@ pub unsafe extern "C" fn sal_pack_7z(
     err: *mut c_char,
     err_len: usize,
 ) -> i32 {
-    if src.is_null() || src_dir.is_null() || dest_7z.is_null() {
-        write_invalid_args(err, err_len, "sal_pack_7z");
-        return crate::error::SAL_ERR_GENERIC;
-    }
     // NULL i prázdné heslo = archiv bez šifrování.
     let password_str = opt_string(password).filter(|password| !password.is_empty());
-    let src_dir_str = CStr::from_ptr(src_dir).to_string_lossy().into_owned();
-    let dest_str = CStr::from_ptr(dest_7z).to_string_lossy().into_owned();
-    let name_list = names_from_c(names, count);
-    let name_refs: Vec<&str> = name_list.iter().map(String::as_str).collect();
-    let mut progress_cb = progress_from_c(progress);
-    let src_handle = &*(src as *const VfsHandle);
-    let result = catch(|| {
-        pack_7z(
-            src_handle.vfs.as_ref(),
-            &src_dir_str,
-            &name_refs,
-            Path::new(&dest_str),
-            password_str.as_deref(),
-            encrypt_names != 0,
-            &mut progress_cb,
-        )
-    });
-    result_to_code(result.map(|_| ()), err, err_len)
+    let args = PackArgs { src, src_dir, names, count, dest: dest_7z, progress };
+    pack_ffi("sal_pack_7z", args, err, err_len, |vfs, dir, names, dest, progress| {
+        pack_7z(vfs, dir, names, dest, password_str.as_deref(), encrypt_names != 0, progress)
+    })
+}
+
+/// # Safety
+/// Viz microcommander.h – vytvoření TAR / TAR.GZ.
+#[no_mangle]
+pub unsafe extern "C" fn sal_pack_tar(
+    src: *mut SalVfs,
+    src_dir: *const c_char,
+    names: *const *const c_char,
+    count: usize,
+    dest_tar: *const c_char,
+    gzip: i32,
+    progress: *const SalProgress,
+    err: *mut c_char,
+    err_len: usize,
+) -> i32 {
+    let args = PackArgs { src, src_dir, names, count, dest: dest_tar, progress };
+    pack_ffi("sal_pack_tar", args, err, err_len, |vfs, dir, names, dest, progress| {
+        pack_tar(vfs, dir, names, dest, gzip != 0, progress)
+    })
 }
 
 /// # Safety

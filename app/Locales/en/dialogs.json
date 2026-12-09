@@ -191,5 +191,7 @@
   "AES-256": "AES-256",
   "Šifrovat i jména souborů": "Encrypt file names too",
   "7z AES-256: otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Se šifrovanými jmény není bez hesla vidět ani seznam souborů.": "7z AES-256: opens in 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. With encrypted names, not even the file list is visible without the password.",
-  "7z (LZMA2) komprimuje lépe než ZIP; otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Archiv nebude chráněn heslem.": "7z (LZMA2) compresses better than ZIP; opens in 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. The archive will not be password-protected."
+  "7z (LZMA2) komprimuje lépe než ZIP; otevře 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. Archiv nebude chráněn heslem.": "7z (LZMA2) compresses better than ZIP; opens in 7-Zip, Keka, The Unarchiver, WinRAR, Salamander. The archive will not be password-protected.",
+  "TAR spojí soubory bez komprese a bez hesla; zachová unixová práva. Běžný na Linuxu a macOS.": "TAR joins files without compression or password and keeps Unix permissions. Common on Linux and macOS.",
+  "TAR.GZ (TAR komprimovaný gzipem) – běžný na Linuxu a macOS, otevře ho i Archivační utilita. Bez hesla.": "TAR.GZ (TAR compressed with gzip) – common on Linux and macOS, Archive Utility opens it too. No password."
 }

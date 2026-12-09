@@ -43,6 +43,7 @@ extern "C" {
 #define SAL_VFS_SFTP 5
 #define SAL_VFS_7Z 6
 #define SAL_VFS_RAR 7
+#define SAL_VFS_GZ 8 /* samostatný soubor gzip (bez TAR uvnitř) */
 
 /* Příznaky položky ve výpisu. */
 #define SAL_FLAG_DIR 1
@@ -121,7 +122,7 @@ SalVfs *sal_open_local(const char *root);
 /* Otevření archivu jako VFS (jen pro čtení). Vrací NULL při selhání. */
 /* Archiv, který nejde přečíst, vrací NULL a popis problému v `err`. */
 SalVfs *sal_open_zip(const char *archive_path, char *err, size_t err_len);
-/* Otevření libovolného podporovaného archivu (ZIP, TAR, 7z, RAR) podle obsahu
+/* Otevření libovolného podporovaného archivu (ZIP, TAR, 7z, RAR, gzip) podle obsahu
  * souboru, volitelně s heslem (NULL = bez hesla). Heslo je nutné u 7z a RAR
  * se šifrovanými hlavičkami (jména souborů); jinak se uloží pro čtení
  * šifrovaných položek. Při selhání vrací NULL, do `code` (může být NULL)
@@ -225,7 +226,7 @@ int32_t sal_find_ex(SalVfs *vfs, const char *root, const char *mask, uint32_t fl
                     char *err, size_t err_len);
 
 /* Detekce archivu podle obsahu souboru: 0 = není, SAL_VFS_ZIP, SAL_VFS_TAR
- * (TAR i TAR.GZ; samostatný gzip bez TAR uvnitř archiv není), SAL_VFS_7Z, SAL_VFS_RAR. */
+ * (TAR i TAR.GZ), SAL_VFS_7Z, SAL_VFS_RAR, SAL_VFS_GZ (gzip bez TAR uvnitř). */
 int32_t sal_probe_archive(const char *path);
 
 /* Šifrování souborů ZIP archivu na lokálním disku bez jeho otevření
@@ -251,6 +252,12 @@ int32_t sal_pack_zip(SalVfs *src, const char *src_dir, const char *const *names,
 int32_t sal_pack_7z(SalVfs *src, const char *src_dir, const char *const *names, size_t count,
                     const char *dest_7z, const char *password, int32_t encrypt_names,
                     const SalProgress *progress, char *err, size_t err_len);
+
+/* Vytvoření archivu TAR (gzip != 0: TAR.GZ) z vybraných položek libovolného
+ * VFS – bez šifrování, s unixovými právy a časy změny. */
+int32_t sal_pack_tar(SalVfs *src, const char *src_dir, const char *const *names, size_t count,
+                     const char *dest_tar, int32_t gzip, const SalProgress *progress,
+                     char *err, size_t err_len);
 
 /* Výběr podle masky (stejná pravidla jako hledání: *, ?, #, skupiny ; a vyloučení |):
  * do out_matches[i] zapíše 1, pokud names[i] masce vyhovuje, jinak 0.

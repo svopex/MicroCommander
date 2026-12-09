@@ -111,7 +111,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             (.edit, "square.and.pencil", tr("Upravit (F4)")),
             (.newFile, "doc.badge.plus", tr("Nový soubor (⇧F4)")),
             nil,
-            (.pack, "archivebox", tr("Zabalit do ZIP nebo 7z (⌥F5)")),
+            (.pack, "archivebox", tr("Zabalit do ZIP, 7z nebo TAR (⌥F5)")),
             (.unpack, "shippingbox.and.arrow.backward", tr("Rozbalit (⌥F6)")),
         ], vertical: true)
 
@@ -1998,7 +1998,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
                                   value: (defaultDir as NSString).appendingPathComponent(fileName),
                                   selectsBaseName: true, buttons: [tr("Zabalit")], accessory: options)
         // Formát a přípona cíle se drží spolu: přepnutí formátu v popupu změní
-        // příponu .zip/.7z v cestě, napsaná přípona .zip/.7z přepne formát.
+        // příponu archivu v cestě, napsaná přípona (.zip, .7z, .tar, .tar.gz,
+        // .tgz) přepne formát.
         options.onFormatChange = { [weak dialog] format in
             guard let dialog else { return }
             dialog.text = Self.replacingArchiveExtension(of: dialog.text, with: format)
@@ -2108,25 +2109,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         let path = resolveTypedPath(typed.trimmingCharacters(in: .whitespaces),
                                     in: Location(vfs: Vfs.localDisk, path: defaultDir))
         let url = URL(fileURLWithPath: path)
-        return url.pathExtension.isEmpty ? url.appendingPathExtension(format.fileExtension) : url
+        return url.pathExtension.isEmpty ? URL(fileURLWithPath: path + "." + format.fileExtension) : url
     }
 
-    /// Cesta s příponou podle formátu: přípona .zip/.7z (bez ohledu na velikost
-    /// písmen) se nahradí, jiná přípona či cesta bez ní zůstane beze změny.
+    /// Cesta s příponou podle formátu: přípona archivu (.zip, .7z, .tar,
+    /// .tar.gz, .tgz – bez ohledu na velikost písmen) se nahradí, jiná přípona
+    /// či cesta bez ní zůstane beze změny.
     /// - Parameters:
     ///   - path: text cesty z dialogu
     ///   - format: nový formát
     private static func replacingArchiveExtension(of path: String, with format: PackFormat) -> String {
-        guard PackFormat.from(path: path) != nil else { return path }
-        return ((path as NSString).deletingPathExtension as NSString).appendingPathExtension(format.fileExtension) ?? path
+        guard let current = PackFormat.suffix(of: path) else { return path }
+        return String(path.dropLast(current.suffix.count)) + "." + format.fileExtension
     }
 
     /// Zabalí položky do archivu zvoleného formátu se zvoleným šifrováním.
     /// - Parameters:
     ///   - src, srcDir, names: zdrojové VFS, adresář a jména položek
     ///   - dest: cílová cesta archivu na lokálním disku
-    ///   - format: ZIP nebo 7z
-    ///   - encryption: šifrování z dialogu (u 7z jen AES-256 nebo žádné)
+    ///   - format: ZIP, 7z, TAR nebo TAR.GZ
+    ///   - encryption: šifrování z dialogu (u 7z jen AES-256 nebo žádné, u TAR žádné)
     ///   - encryptNames: u 7z šifrovat i jména souborů
     ///   - state: průběh a zrušení
     private static func packArchive(src: Vfs, srcDir: String, names: [String], dest: String, format: PackFormat,
@@ -2138,6 +2140,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
             let password = encryption.password
             try corePack7z(src: src, srcDir: srcDir, names: names, dest: dest, password: password.isEmpty ? nil : password,
                            encryptNames: encryptNames, state: state)
+        case .tar, .tarGz:
+            try corePackTar(src: src, srcDir: srcDir, names: names, dest: dest, gzip: format == .tarGz, state: state)
         }
     }
 
@@ -2148,7 +2152,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, PanelDel
         guard let item = panel.currentItem, !item.isDir else { return }
         // Archiv, který jádro nepřečte, dostane popis problému a nabídku rozbalit ho
         // nástrojem macOS; soubor, který archivem není, jen hlášku.
-        let notSupported = tr("„%@“ není podporovaný archiv (ZIP, TAR, TAR.GZ, 7z, RAR) na lokálním disku.", item.name)
+        let notSupported = tr("„%@“ není podporovaný archiv (ZIP, TAR, TAR.GZ, GZ, 7z, RAR) na lokálním disku.", item.name)
         guard let path = panel.localPath(of: item.name) else {
             showAlert(title: tr("Rozbalit"), text: notSupported)
             return

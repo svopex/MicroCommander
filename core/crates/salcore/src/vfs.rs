@@ -23,6 +23,7 @@ pub enum VfsKind {
     Sftp,
     SevenZip,
     Rar,
+    Gzip,
 }
 
 impl VfsKind {
@@ -36,6 +37,7 @@ impl VfsKind {
             VfsKind::Sftp => 5,
             VfsKind::SevenZip => 6,
             VfsKind::Rar => 7,
+            VfsKind::Gzip => 8,
         }
     }
 }
