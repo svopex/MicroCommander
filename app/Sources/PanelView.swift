@@ -115,6 +115,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             column.title = title
             column.width = width
             column.minWidth = minWidth
+            baseColumnWidths[identifier] = width
             // Jméno se roztahuje, ostatní sloupce drží šířku.
             column.resizingMask = identifier == ColumnID.name ? [.autoresizingMask, .userResizingMask] : [.userResizingMask]
             if identifier == ColumnID.size {
@@ -127,6 +128,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         tableView.headerView = NSTableHeaderView()
         tableView.rowHeight = PanelFont.rowHeight
+        fitFixedColumns()
         tableView.intercellSpacing = NSSize(width: 4, height: 0)
         tableView.selectionHighlightStyle = .none
         tableView.allowsColumnReordering = false
@@ -405,6 +407,34 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         sizeColumn?.width = Self.sizeColumnWidth
     }
 
+    /// Výchozí šířky sloupců tabulky (při výchozím písmu panelu).
+    private var baseColumnWidths: [String: CGFloat] = [:]
+
+    /// Šířky sloupců Přípona, Typ, Datum, Čas a Atr podle písma panelu: Datum,
+    /// Čas a Atr podle nejdelší hodnoty (formáty „d.M.yyyy“, „H:mm:ss“, „RHLE“),
+    /// Přípona a Typ poměrem velikosti písma; nikdy užší než výchozí šířka.
+    /// Velikost si šířku upravuje sama (fitSizeColumn).
+    private func fitFixedColumns() {
+        // Nejširší datum a čas stejnými funkcemi, jakými se kreslí; atributy
+        // všechny, které skládá attributes(of:).
+        let widest = DateComponents(calendar: .current, year: 2026, month: 12, day: 28, hour: 23, minute: 58, second: 58)
+        let sampleTime = Int64(widest.date?.timeIntervalSince1970 ?? 0)
+        let samples = [ColumnID.date: formatDay(sampleTime), ColumnID.time: formatTime(sampleTime), ColumnID.attr: "RHLE"]
+        for column in tableView.tableColumns {
+            let identifier = column.identifier.rawValue
+            guard let base = baseColumnWidths[identifier],
+                  identifier != ColumnID.name, identifier != ColumnID.size else { continue }
+            let needed = samples[identifier].map(Self.cellWidth) ?? ceil(base * PanelFont.widthScale)
+            column.width = max(base, needed)
+        }
+    }
+
+    /// Šířka sloupce pro text: měří se tučným písmem označených řádků, plus okraje buňky.
+    /// - Parameter text: nejdelší text sloupce
+    private static func cellWidth(for text: String) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: PanelFont.bold]).width) + 10
+    }
+
     /// Výchozí šířka sloupce Velikost.
     private static let sizeColumnWidth: CGFloat = 80
 
@@ -417,11 +447,9 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// (velké soubory i spočítané velikosti adresářů); nikdy ho nezužuje.
     func fitSizeColumn() {
         guard let column = sizeColumn else { return }
-        // Nejdelší text má největší hodnota (číslice mají v písmu stejnou šířku);
-        // měří se tučným písmem označených řádků, plus okraje buňky.
+        // Nejdelší text má největší hodnota (číslice mají v písmu stejnou šířku).
         let largest = panel.rows.map { $0.item.isDir ? panel.dirSize(of: $0.item) ?? 0 : $0.item.size }.max() ?? 0
-        let text = formatExactSize(largest) as NSString
-        let needed = ceil(text.size(withAttributes: [.font: PanelFont.bold]).width) + 10
+        let needed = Self.cellWidth(for: formatExactSize(largest))
         if needed > column.width {
             column.width = needed
         }
@@ -505,6 +533,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     /// přeměří sama – písmo je součástí klíče její cache).
     func applyPanelFont() {
         tableView.rowHeight = PanelFont.rowHeight
+        fitFixedColumns()
         reloadTable()
     }
 
@@ -611,6 +640,7 @@ final class PanelView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         cell.textLabel.alignment = alignment
         cell.textLabel.textColor = color
         cell.textLabel.font = marked ? PanelFont.bold : PanelFont.regular
+        cell.setTextBaseline(PanelFont.baseline)
         return cell
     }
 
@@ -673,7 +703,7 @@ func listIcon(for item: Item) -> NSImage {
 /// jméno písma (prázdné = systémové písmo) a velikost v bodech.
 struct PanelFontChoice: Equatable {
     /// Nejmenší a největší nastavitelná velikost písma (body).
-    static let sizeRange: ClosedRange<Double> = 8...32
+    static let sizeRange: ClosedRange<Double> = 8...72
     /// Výchozí velikost (původní pevné písmo panelů).
     static let defaultSize: Double = 12
 
@@ -715,13 +745,28 @@ enum PanelFont {
         let regular: NSFont
         let bold: NSFont
         let lineHeight: CGFloat
+        let rowHeight: CGFloat
+        let baseline: CGFloat
+        let textTop: CGFloat
 
         /// - Parameter choice: volba písma panelu
         init(_ choice: PanelFontChoice) {
             regular = choice.font
             // Tučná varianta; písmo bez tučného řezu zůstane běžné.
             bold = NSFontManager.shared.convert(regular, toHaveTrait: .boldFontMask)
-            lineHeight = ceil(bold.ascender - bold.descender + bold.leading)
+            // Výška řádku a poloha účaří tak, jak text sází AppKit (kreslení
+            // NSString i NSTextField) – u některých písem se liší od ascender − descender.
+            let layout = NSLayoutManager()
+            lineHeight = ceil(layout.defaultLineHeight(for: bold))
+            let fragmentBaseline = layout.defaultBaselineOffset(for: bold)
+            // Řádek panelu je souměrný kolem středu verzálek (text tak vypadá
+            // svisle na střed i u písem s neobvyklými metrikami) a vejde se do něj
+            // ascender i descender; nejméně 17 bodů (ikona 16 px, výchozí písmo).
+            let halfCap = bold.capHeight / 2
+            let halfHeight = max(bold.ascender - halfCap, -bold.descender + halfCap)
+            rowHeight = max(17, ceil(2 * halfHeight) + 2)
+            baseline = (rowHeight / 2 + halfCap).rounded()
+            textTop = baseline - fragmentBaseline
         }
     }
 
@@ -733,11 +778,16 @@ enum PanelFont {
     static var regular: NSFont { metrics.regular }
     /// Tučné písmo označených položek.
     static var bold: NSFont { metrics.bold }
-    /// Výška jednoho řádku textu písma (bez okrajů).
+    /// Výška jednoho řádku textu písma při sazbě (bez okrajů).
     static var lineHeight: CGFloat { metrics.lineHeight }
-    /// Výška řádku tabulky a Stručného režimu: řádek textu + okraj, nejméně
-    /// 17 bodů (ikona 16 px; při výchozím písmu původní výška).
-    static var rowHeight: CGFloat { max(17, lineHeight + 2) }
+    /// Výška řádku tabulky a Stručného režimu (nejméně 17 bodů – ikona 16 px;
+    /// při výchozím písmu původní výška).
+    static var rowHeight: CGFloat { metrics.rowHeight }
+    /// Účaří textu od horního okraje řádku panelu (text svisle na střed).
+    static var baseline: CGFloat { metrics.baseline }
+    /// Horní okraj sázeného řádku textu od horního okraje řádku panelu – při
+    /// kreslení textu do obdélníku výšky `lineHeight` padne účaří na `baseline`.
+    static var textTop: CGFloat { metrics.textTop }
     /// O kolik je řádek textu vyšší než u výchozího písma (nikdy záporné) –
     /// o tolik rostou buňky režimů Ikony, Miniatury a Dlaždice.
     static var extraLineHeight: CGFloat { max(0, lineHeight - defaultLineHeight) }
@@ -777,6 +827,15 @@ final class FileCellView: NSTableCellView {
     private var badgeView: EncryptionBadgeView?
     /// Vazby odznaku – aktivní jen při zobrazeném odznaku, jinak text sahá až k okraji.
     private var badgeConstraints: [NSLayoutConstraint] = []
+    /// Poloha účaří textu od horního okraje buňky.
+    private var baselineConstraint: NSLayoutConstraint!
+
+    /// Nastaví účaří textu od horního okraje buňky (po změně písma panelu
+    /// se znovu použité buňky posunou).
+    /// - Parameter baseline: účaří od horního okraje (body)
+    func setTextBaseline(_ baseline: CGFloat) {
+        baselineConstraint.constant = baseline
+    }
 
     init(withIcon: Bool, identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -792,7 +851,11 @@ final class FileCellView: NSTableCellView {
         let textTrailing = withIcon
             ? textLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2)
             : textLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
-        var constraints = [textTrailing, textLabel.centerYAnchor.constraint(equalTo: centerYAnchor)]
+        // Účaří textu ve stejné výšce jako ve Stručném režimu (svisle na střed
+        // podle písma panelu; nastavuje setTextBaseline).
+        let baseline = textLabel.firstBaselineAnchor.constraint(equalTo: topAnchor, constant: PanelFont.baseline)
+        baselineConstraint = baseline
+        var constraints = [textTrailing, baseline]
         // Sloupec jména má ikonu vlevo od textu.
         if withIcon {
             let image = NSImageView()

@@ -538,13 +538,13 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     }
 
     /// Náhled písma panelu jako v Salamanderu: „12 pt. Jméno (výchozí písmo)“,
-    /// vysázený zvoleným písmem (velikost náhledu nejvýš 16 pt, aby se vešel do řádku).
+    /// vysázený zvoleným písmem ve skutečné velikosti (dlouhý text se zkrátí).
     private func updatePanelFontPreview() {
         let font = draftPanelFont.font
         let name = draftPanelFont.name.isEmpty ? tr("Systémové písmo") : (font.displayName ?? font.fontName)
         let kind = draftPanelFont.isDefault ? tr("výchozí písmo") : tr("vlastní písmo")
         panelFontPreview.stringValue = "\(Int(draftPanelFont.size)) pt. \(name) (\(kind))"
-        panelFontPreview.font = NSFontManager.shared.convert(font, toSize: min(font.pointSize, 16))
+        panelFontPreview.font = font
     }
 
     /// Tlačítko Písmo panelu: nabídka Výchozí písmo / Vlastní písmo… pod
@@ -581,6 +581,11 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         guard let manager = sender else { return }
         let font = manager.convert(draftPanelFont.font)
         draftPanelFont = PanelFontChoice(name: font.fontName, size: Double(font.pointSize))
+        // Velikost mimo nastavitelný rozsah (nebo necelá) se upravila – panel písem
+        // ukáže skutečně použitou velikost, aby neukazoval jinou, než platí.
+        if Double(font.pointSize) != draftPanelFont.size {
+            manager.setSelectedFont(draftPanelFont.font, isMultiple: false)
+        }
     }
 
     /// Panel písem nabízí jen písmo, řez a velikost (bez barev a efektů).

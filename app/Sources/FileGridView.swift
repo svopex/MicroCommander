@@ -218,10 +218,9 @@ final class FileGridView: NSView {
             return NSRect(x: cell.minX + 52, y: cell.minY + 4, width: cell.width - 58,
                           height: 16 + PanelFont.extraLineHeight)
         default:
-            // Řádek jména svisle na střed řádku (výška podle písma panelu).
-            let height = PanelFont.lineHeight
-            return NSRect(x: cell.minX + 24, y: cell.minY + floor((cell.height - height) / 2),
-                          width: cell.width - Self.briefNameMargin, height: height)
+            // Řádek jména svisle na střed řádku (účaří podle písma panelu).
+            return NSRect(x: cell.minX + 24, y: cell.minY + PanelFont.textTop,
+                          width: cell.width - Self.briefNameMargin, height: PanelFont.lineHeight)
         }
     }
 
